@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RNN에서 LLM까지</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: fixed 16:9 stage (1280x720) scaled to the window; the left edge color marks the chapter
+     (slate = 출발점/정리, teal = 순환, amber = 어텐션, raspberry = 규모/LLM) */
+  --bg:#dce1e7; --paper:#fbfcfd; --soft:#eff2f5; --ink:#15202b; --muted:#566475;
+  --line:#d4dbe2; --line-strong:#a9b5c2;
+  --c-base:#4f6079; --c-rnn:#0a7581; --c-attn:#a85a05; --c-llm:#a8245c;
+  --base-soft:#e5eaf0; --rnn-soft:#dbeff1; --attn-soft:#f6e8d5; --llm-soft:#f5dfe9;
+  --font-display:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif;
+  --font-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif;
+  --font-mono:"IBM Plex Mono","IBM Plex Sans KR",ui-monospace,Menlo,Consolas,monospace;
+  --accent:var(--c-base); --accent-soft:var(--base-soft);
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#090d12; --paper:#111921; --soft:#17212b; --ink:#e3e9ef; --muted:#97a6b6;
+    --line:#25313e; --line-strong:#3c4a5a;
+    --c-base:#a2b3c7; --c-rnn:#43c3cf; --c-attn:#f2a650; --c-llm:#f483ae;
+    --base-soft:#1c2632; --rnn-soft:#0d2b2f; --attn-soft:#2e2110; --llm-soft:#331628;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#090d12; --paper:#111921; --soft:#17212b; --ink:#e3e9ef; --muted:#97a6b6;
+  --line:#25313e; --line-strong:#3c4a5a;
+  --c-base:#a2b3c7; --c-rnn:#43c3cf; --c-attn:#f2a650; --c-llm:#f483ae;
+  --base-soft:#1c2632; --rnn-soft:#0d2b2f; --attn-soft:#2e2110; --llm-soft:#331628;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);overflow:hidden;
+  word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--c-rnn);outline-offset:2px}
+
+/* ---------- stage ---------- */
+.viewport{position:fixed;left:0;right:0;top:0;bottom:56px}
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%) scale(.7);
+  transform-origin:center center;background:var(--paper);border-radius:10px;overflow:hidden;
+  box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 40px rgba(10,20,35,.14)}
+.slide{position:absolute;inset:0;padding:44px 64px 30px 70px;display:flex;flex-direction:column;gap:22px;
+  opacity:0;visibility:hidden;transform:translateX(14px);
+  transition:opacity .32s ease,transform .32s ease,visibility 0s linear .32s}
+.slide.active{opacity:1;visibility:visible;transform:none;transition:opacity .32s ease,transform .32s ease}
+.slide::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--accent)}
+@media (prefers-reduced-motion: reduce){.slide,.slide.active{transition:none;transform:none}}
+
+.slide[data-part="base"]{--accent:var(--c-base);--accent-soft:var(--base-soft)}
+.slide[data-part="rnn"]{--accent:var(--c-rnn);--accent-soft:var(--rnn-soft)}
+.slide[data-part="attn"]{--accent:var(--c-attn);--accent-soft:var(--attn-soft)}
+.slide[data-part="llm"]{--accent:var(--c-llm);--accent-soft:var(--llm-soft)}
+
+.sh{display:flex;flex-direction:column;gap:8px}
+.eyebrow{font-family:var(--font-mono);font-size:14px;font-weight:600;letter-spacing:.02em;color:var(--accent);margin:0}
+h1,h2,h3{font-family:var(--font-display);text-wrap:balance;margin:0}
+h2{font-size:35px;line-height:1.25;font-weight:700;letter-spacing:-.012em}
+h3{font-size:19px;font-weight:600;line-height:1.35}
+.lede{font-size:19px;line-height:1.55;color:var(--muted);margin:0;max-width:68ch}
+.body{flex:1;min-height:0;display:grid;gap:28px;align-content:center}
+.foot{margin-top:auto;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:8px;line-height:1.5}
+.pg{position:absolute;right:28px;bottom:14px;font:500 12px var(--font-mono);color:var(--muted)}
+
+p{margin:0}
+.txt{font-size:18px;line-height:1.6}
+.small{font-size:15px;line-height:1.55;color:var(--muted)}
+.card{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.card.hi{background:var(--accent-soft);border-color:var(--accent)}
+.pts{list-style:none;margin:0;padding:0;display:grid;gap:9px;font-size:17px;line-height:1.55}
+.pts li{position:relative;padding-left:18px}
+.pts li::before{content:"";position:absolute;left:0;top:.62em;width:7px;height:7px;border-radius:2px;background:var(--accent)}
+.pts.lg{font-size:18px;gap:12px}
+.k{font-weight:600}
+.acc{color:var(--accent)}
+.mono{font-family:var(--font-mono)}
+.eq{font-family:var(--font-mono);font-size:16.5px;line-height:1.8;background:var(--soft);border-left:3px solid var(--accent);
+  padding:12px 18px;border-radius:0 10px 10px 0;font-variant-numeric:tabular-nums}
+.eq sub,.eq sup{font-size:.68em}
+.eq .row{display:flex;justify-content:space-between;gap:16px}
+.eq .tag{font-family:var(--font-body);font-size:13.5px;color:var(--muted)}
+.eq .hl{color:var(--accent);font-weight:600}
+.callout{border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:12px;padding:14px 20px;font-size:18px;line-height:1.55}
+.callout b{color:var(--accent)}
+.note{font-size:14px;color:var(--muted)}
+.cols{display:grid;gap:24px}
+figure{margin:0}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--muted);margin-top:6px;line-height:1.45}
+
+/* ---------- svg diagram tokens ---------- */
+.dg text{font-family:var(--font-body);font-size:14px;fill:var(--ink)}
+.dg .t-muted{fill:var(--muted)}
+.dg .t-acc{fill:var(--accent)}
+.dg .t-mono{font-family:var(--font-mono)}
+.dg .t-sm{font-size:12px}
+.dg .t-xs{font-size:11px}
+.dg .t-md{font-size:16px}
+.dg .t-lg{font-size:18px;font-weight:600}
+.dg .t-b{font-weight:600}
+.dg .sb{font-size:.72em}
+.dg .bx{fill:var(--paper);stroke:var(--line-strong);stroke-width:1.5}
+.dg .bx-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.6}
+.dg .bx-soft{fill:var(--soft);stroke:var(--line);stroke-width:1}
+.dg .frame{fill:none;stroke:var(--line-strong);stroke-width:1.2;stroke-dasharray:5 4}
+.dg .op{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+.dg .ln{stroke:var(--muted);stroke-width:1.6;fill:none}
+.dg .ln-acc{stroke:var(--accent);stroke-width:2.2;fill:none}
+.dg .ln-thick{stroke-width:3.2}
+.dg .dash{stroke-dasharray:5 4}
+.dg .nd{stroke-width:1.8}
+.dg .nd-rnn{fill:var(--rnn-soft);stroke:var(--c-rnn)}
+.dg .nd-attn{fill:var(--attn-soft);stroke:var(--c-attn)}
+.dg .st-base{stroke:var(--c-base)} .dg .st-rnn{stroke:var(--c-rnn)} .dg .st-attn{stroke:var(--c-attn)} .dg .st-llm{stroke:var(--c-llm)}
+.dg .f-base{fill:var(--c-base)} .dg .f-rnn{fill:var(--c-rnn)} .dg .f-attn{fill:var(--c-attn)} .dg .f-llm{fill:var(--c-llm)}
+.dg .ring{stroke:var(--paper);stroke-width:2.5}
+.dg .arc{stroke-width:1.4;opacity:.8}
+.dg .hc{fill:var(--accent)}
+.dg .hc-base{fill:var(--c-base)}
+.dg .hm{fill:var(--soft);stroke:var(--line);stroke-width:1}
+.dg .grid{stroke:var(--line);stroke-width:1}
+.dg .bar{fill:var(--accent)}
+.dg.tf text{font-size:15.5px} .dg.tf .t-xs{font-size:12.5px} .dg.tf .t-sm{font-size:13.5px}
+.mk-muted{fill:var(--muted)} .mk-ink{fill:var(--ink)}
+.mk-base{fill:var(--c-base)} .mk-rnn{fill:var(--c-rnn)} .mk-attn{fill:var(--c-attn)} .mk-llm{fill:var(--c-llm)}
+
+/* ---------- specific blocks ---------- */
+.slide-title{justify-content:center;gap:34px;padding:64px 84px 40px 90px}
+.slide-title h1{font-size:76px;line-height:1.08;font-weight:700;letter-spacing:-.025em}
+.slide-title .lede{font-size:24px;color:var(--muted)}
+.chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:500 15px var(--font-mono);padding:6px 13px;border-radius:999px;border:1.5px solid currentColor}
+.chip.rnn{color:var(--c-rnn);background:var(--rnn-soft)}
+.chip.attn{color:var(--c-attn);background:var(--attn-soft)}
+.chip.llm{color:var(--c-llm);background:var(--llm-soft)}
+.chip.base{color:var(--c-base);background:var(--base-soft)}
+.legend{display:flex;gap:22px;font-size:14px;color:var(--muted);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{width:11px;height:11px;border-radius:50%;display:inline-block}
+
+.toc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.toc-card{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:12px;padding:22px 22px 20px;
+  border-radius:14px;background:var(--soft);border:1px solid var(--line);border-top:5px solid var(--pc);min-height:330px}
+.toc-card:hover{border-color:var(--pc)}
+.toc-card:focus-visible{outline:2px solid var(--pc);outline-offset:3px}
+.toc-card .n{font:600 40px var(--font-mono);color:var(--pc);line-height:1}
+.toc-card h3{font-size:23px}
+.toc-card .q{font-size:17px;line-height:1.5;color:var(--ink)}
+.toc-card .m{font:500 14px var(--font-mono);color:var(--muted);margin-top:auto;line-height:1.6}
+.toc-card .go{font-size:13px;color:var(--pc);font-weight:600}
+
+.hbars{display:grid;gap:9px}
+.hb{display:grid;grid-template-columns:58px 1fr 46px;align-items:center;gap:12px;font-size:17px}
+.hb-track{height:20px;display:block}
+.hb-bar{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0}
+.hb.other .hb-bar{background:var(--line-strong)}
+.hb-v{font:500 15px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}
+.prompt{font-size:20px;font-weight:600}
+.prompt .blank{display:inline-block;min-width:64px;border-bottom:2.5px solid var(--accent);margin-left:4px}
+
+.tbl{width:100%;border-collapse:collapse;font-size:16.5px;line-height:1.45}
+.tbl th{text-align:left;font-weight:600;color:var(--muted);font-size:14px;padding:9px 14px;border-bottom:2px solid var(--line-strong)}
+.tbl td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl td.rh{font-weight:600;color:var(--muted);font-size:15px;white-space:nowrap}
+.tbl td.num,.tbl .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.tbl th.c,.tbl td.c{text-align:center}
+.tbl .best{color:var(--accent);font-weight:600}
+
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:14px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;font-size:17px;line-height:1.55}
+.steps li::before{counter-increment:s;content:counter(s);font:600 15px var(--font-mono);width:30px;height:30px;border-radius:50%;
+  display:grid;place-items:center;background:var(--accent);color:var(--paper);margin-top:1px}
+.steps .mono{font-size:15.5px}
+
+.qkv{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.qkv .card{padding:14px 16px;gap:6px}
+.qkv .ttl{font:600 18px var(--font-mono);color:var(--accent)}
+.qkv p{font-size:15.5px;line-height:1.5}
+
+.comp{display:grid;gap:12px}
+.comp div{display:grid;grid-template-columns:150px 1fr;gap:14px;font-size:16px;line-height:1.5;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.comp div:last-child{border-bottom:0;padding-bottom:0}
+.comp b{font-weight:600;color:var(--accent)}
+
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.branch .tag{font:600 13px var(--font-mono);color:var(--muted);letter-spacing:.02em}
+.branch h3{font-size:21px}
+.branch .mask{display:flex;gap:14px;align-items:center}
+.branch .mask svg{width:118px;flex:none}
+.branch .mask p{font-size:14.5px;color:var(--muted);line-height:1.5}
+.branch dl{margin:0;display:grid;gap:6px;font-size:15.5px;line-height:1.5}
+.branch dt{font-size:13px;color:var(--muted);font-weight:600}
+.branch dd{margin:0 0 4px}
+
+.pipe{display:grid;grid-template-columns:1fr 34px 1fr 34px 1fr 34px .8fr;align-items:stretch}
+.pipe .arrow{display:grid;place-items:center;color:var(--accent);font-size:24px}
+.pipe .card{gap:8px}
+.pipe .num{font:600 13px var(--font-mono);color:var(--accent)}
+.pipe h3{font-size:19px}
+.pipe dl{margin:0;display:grid;gap:4px;font-size:15px;line-height:1.5}
+.pipe dt{font-size:12.5px;color:var(--muted);font-weight:600;margin-top:4px}
+.pipe dd{margin:0}
+.pipe .out{background:var(--accent);color:var(--paper);border-color:var(--accent);justify-content:center}
+.pipe .out h3{color:var(--paper)}
+.pipe .out p{font-size:15px;line-height:1.5}
+.bubbles{display:grid;grid-template-columns:auto 1fr 1fr;gap:14px;align-items:stretch}
+.bub{border-radius:12px;padding:12px 16px;font-size:16px;line-height:1.5;border:1px solid var(--line);background:var(--soft)}
+.bub .who{display:block;font-size:12.5px;color:var(--muted);font-weight:600;margin-bottom:3px}
+.bub.user{background:var(--paper);border-style:dashed}
+.bub.good{border-color:var(--accent);background:var(--accent-soft)}
+
+.six{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.six .card{gap:8px;padding:16px 18px}
+.six h3{font-size:19px}
+.six p{font-size:15.5px;line-height:1.55}
+.six .yr{font:500 13px var(--font-mono);color:var(--accent)}
+
+.flow{display:grid;grid-template-columns:200px 1fr 1fr 1fr;font-size:15.5px;line-height:1.45}
+.flow > div{padding:10px 14px;border-bottom:1px solid var(--line)}
+.flow .hd{font-size:13.5px;font-weight:600;color:var(--muted);border-bottom:2px solid var(--line-strong);padding-top:0}
+.flow .m{border-left:5px solid var(--pc);font-weight:600;display:flex;flex-direction:column;gap:2px}
+.flow .m small{font:500 12.5px var(--font-mono);color:var(--muted)}
+.flow .lim{color:var(--pc);font-weight:500}
+.flow .lim::before{content:"→ ";}
+
+.gloss{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.gloss section{display:flex;flex-direction:column;gap:10px}
+.gloss h3{font-size:15px;color:var(--pc);font-family:var(--font-mono);border-bottom:2px solid var(--pc);padding-bottom:6px}
+.gloss dl{margin:0;display:grid;gap:10px}
+.gloss dt{font-weight:600;font-size:16px}
+.gloss dd{margin:2px 0 0;font-size:14.5px;line-height:1.5;color:var(--muted)}
+
+.refs{display:grid;grid-template-columns:1fr 1fr;gap:10px 40px;font-size:16px;line-height:1.45}
+.refs h3{font-size:15px;font-family:var(--font-mono);color:var(--pc);margin-top:6px}
+.refs .grp{display:flex;flex-direction:column;gap:8px}
+.refs .r{display:grid;grid-template-columns:44px 1fr;gap:8px}
+.refs .y{font-family:var(--font-mono);color:var(--muted)}
+.refs a{color:var(--ink);text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.refs a:hover{text-decoration-color:var(--ink)}
+.refs .au{color:var(--muted)}
+
+/* ---------- control bar ---------- */
+.bar{position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;
+  background:var(--paper);border-top:1px solid var(--line);font-size:14px}
+.btn{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1;white-space:nowrap}
+.btn:hover{border-color:var(--line-strong)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.icon{width:36px;height:34px;padding:0;display:grid;place-items:center;font-size:15px}
+.count{font:500 14px var(--font-mono);font-variant-numeric:tabular-nums;min-width:64px;text-align:center}
+.chap{color:var(--muted);min-width:118px;white-space:nowrap}
+.segs{flex:1;display:flex;gap:3px;min-width:0}
+.seg{flex:1;height:24px;border:0;padding:0;background:transparent;cursor:pointer;position:relative;min-width:4px}
+.seg::after{content:"";position:absolute;left:0;right:0;top:8px;height:8px;border-radius:3px;background:var(--segc);opacity:.25;transition:opacity .2s}
+.seg.done::after{opacity:.6}
+.seg.on::after{opacity:1;top:6px;height:12px}
+.seg[data-part="base"]{--segc:var(--c-base)} .seg[data-part="rnn"]{--segc:var(--c-rnn)}
+.seg[data-part="attn"]{--segc:var(--c-attn)} .seg[data-part="llm"]{--segc:var(--c-llm)}
+.hint{color:var(--muted);font-size:13px;white-space:nowrap}
+.toc{position:fixed;right:16px;bottom:66px;width:360px;max-height:min(70vh,560px);overflow:auto;background:var(--paper);
+  border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(10,20,35,.22);padding:12px}
+.toc[hidden]{display:none}
+.toc h4{margin:10px 8px 4px;font:600 12.5px var(--font-mono);color:var(--pc)}
+.toc button{display:flex;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:6px 8px;cursor:pointer;font-size:14px}
+.toc button:hover{background:var(--soft)}
+.toc button.on{background:var(--soft);font-weight:600}
+.toc button span{font-family:var(--font-mono);color:var(--muted);min-width:22px}
+@media (max-width:720px){.hint,.chap{display:none}.bar{gap:8px;padding:0 10px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="mk-muted"/></marker>
+    <marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="mk-ink"/></marker>
+    <marker id="ah-base" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="mk-base"/></marker>
+    <marker id="ah-rnn" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="mk-rnn"/></marker>
+    <marker id="ah-attn" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="mk-attn"/></marker>
+    <marker id="ah-llm" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="mk-llm"/></marker>
+  </defs>
+</svg>
+
+<div class="viewport">
+<main id="stage" aria-live="polite">
+
+<!-- ============ 1. 표지 ============ -->
+<section class="slide slide-title active" data-part="base" data-chapter="시작" data-title="표지">
+  <div class="sh" style="gap:18px">
+    <p class="eyebrow">딥러닝 NLP 개념 지도 · 25장</p>
+    <h1>RNN에서 LLM까지</h1>
+    <p class="lede">언어 모델이 문맥을 기억하고 참조하는 방식은 어떻게 바뀌어 왔나</p>
+  </div>
+  <ol class="chips" aria-label="다루는 모델">
+    <li class="chip base">임베딩</li><li class="chip rnn">RNN</li><li class="chip rnn">LSTM</li><li class="chip rnn">GRU</li>
+    <li class="chip attn">Seq2Seq</li><li class="chip attn">Attention</li><li class="chip attn">Transformer</li>
+    <li class="chip llm">BERT · GPT</li><li class="chip llm">LLM</li>
+  </ol>
+  <figure style="max-width:1000px">
+    <svg class="dg" viewBox="0 0 1000 185" role="img" aria-label="순환 구조는 정보를 한 칸씩 전달하고, 어텐션은 모든 위치를 한 번에 직접 연결한다">
+<line class="ln st-rnn" x1="62" y1="100" x2="106" y2="100" marker-end="url(#ah-rnn)"/>
+<line class="ln st-rnn" x1="152" y1="100" x2="196" y2="100" marker-end="url(#ah-rnn)"/>
+<line class="ln st-rnn" x1="242" y1="100" x2="286" y2="100" marker-end="url(#ah-rnn)"/>
+<line class="ln st-rnn" x1="332" y1="100" x2="376" y2="100" marker-end="url(#ah-rnn)"/>
+<circle class="nd nd-rnn" cx="40" cy="100" r="20"/><text class="t-mono" x="40" y="105" text-anchor="middle">x<tspan class="sb" dy="4">1</tspan></text>
+<circle class="nd nd-rnn" cx="130" cy="100" r="20"/><text class="t-mono" x="130" y="105" text-anchor="middle">x<tspan class="sb" dy="4">2</tspan></text>
+<circle class="nd nd-rnn" cx="220" cy="100" r="20"/><text class="t-mono" x="220" y="105" text-anchor="middle">x<tspan class="sb" dy="4">3</tspan></text>
+<circle class="nd nd-rnn" cx="310" cy="100" r="20"/><text class="t-mono" x="310" y="105" text-anchor="middle">x<tspan class="sb" dy="4">4</tspan></text>
+<circle class="nd nd-rnn" cx="400" cy="100" r="20"/><text class="t-mono" x="400" y="105" text-anchor="middle">x<tspan class="sb" dy="4">5</tspan></text>
+<text class="t-muted" x="220" y="168" text-anchor="middle">순환: 한 칸씩 차례로 전달</text>
+<line class="ln" x1="455" y1="100" x2="545" y2="100" marker-end="url(#ah-muted)"/>
+<text class="t-mono t-muted t-sm" x="500" y="88" text-anchor="middle">2017</text>
+<path class="ln st-attn arc" d="M600,80 Q645,47.6 690,80"/>
+<path class="ln st-attn arc" d="M600,80 Q690,15.2 780,80"/>
+<path class="ln st-attn arc" d="M600,80 Q735,-17.2 870,80"/>
+<path class="ln st-attn arc" d="M600,80 Q780,-49.6 960,80"/>
+<path class="ln st-attn arc" d="M690,80 Q735,47.6 780,80"/>
+<path class="ln st-attn arc" d="M690,80 Q780,15.2 870,80"/>
+<path class="ln st-attn arc" d="M690,80 Q825,-17.2 960,80"/>
+<path class="ln st-attn arc" d="M780,80 Q825,47.6 870,80"/>
+<path class="ln st-attn arc" d="M780,80 Q870,15.2 960,80"/>
+<path class="ln st-attn arc" d="M870,80 Q915,47.6 960,80"/>
+<circle class="nd nd-attn" cx="600" cy="100" r="20"/><text class="t-mono" x="600" y="105" text-anchor="middle">x<tspan class="sb" dy="4">1</tspan></text>
+<circle class="nd nd-attn" cx="690" cy="100" r="20"/><text class="t-mono" x="690" y="105" text-anchor="middle">x<tspan class="sb" dy="4">2</tspan></text>
+<circle class="nd nd-attn" cx="780" cy="100" r="20"/><text class="t-mono" x="780" y="105" text-anchor="middle">x<tspan class="sb" dy="4">3</tspan></text>
+<circle class="nd nd-attn" cx="870" cy="100" r="20"/><text class="t-mono" x="870" y="105" text-anchor="middle">x<tspan class="sb" dy="4">4</tspan></text>
+<circle class="nd nd-attn" cx="960" cy="100" r="20"/><text class="t-mono" x="960" y="105" text-anchor="middle">x<tspan class="sb" dy="4">5</tspan></text>
+<text class="t-muted" x="780" y="168" text-anchor="middle">어텐션: 모든 위치를 한 번에 직접 연결</text>
+    </svg>
+  </figure>
+</section>
+
+<!-- ============ 2. 전체 흐름 ============ -->
+<section class="slide" data-part="base" data-chapter="시작" data-title="한 줄로 보는 40년">
+  <header class="sh">
+    <p class="eyebrow">00 · 전체 지도</p>
+    <h2>한 줄로 보는 40년</h2>
+    <p class="lede">각 모델은 바로 앞 모델의 한계를 풀기 위해 등장했습니다. 점의 색은 이 덱의 장(章)을 나타냅니다.</p>
+  </header>
+  <div class="body" style="gap:18px">
+    <div class="legend" aria-hidden="true">
+      <span><i style="background:var(--c-base)"></i>01 출발점: 표현과 언어 모델</span>
+      <span><i style="background:var(--c-rnn)"></i>02 순환의 시대</span>
+      <span><i style="background:var(--c-attn)"></i>03 어텐션 혁명</span>
+      <span><i style="background:var(--c-llm)"></i>04 규모의 시대</span>
+    </div>
+    <figure>
+      <svg class="dg" viewBox="0 40 1150 250" role="img" aria-label="1986년 RNN부터 2025년 추론 모델까지 15개 이정표를 시간 순으로 배치한 타임라인">
+<line class="ln" x1="24" y1="165" x2="1132" y2="165" marker-end="url(#ah-muted)"/>
+<line class="ln st-rnn" x1="70" y1="158" x2="70" y2="118"/>
+<text class="t-b t-md" x="70" y="62" text-anchor="middle">RNN</text>
+<text class="t-muted t-sm" x="70" y="82" text-anchor="middle">Rumelhart · Elman</text>
+<text class="t-mono t-sm" x="70" y="108" text-anchor="middle">1986~90</text>
+<circle class="f-rnn ring" cx="70" cy="165" r="7"/>
+<line class="ln st-rnn" x1="142" y1="172" x2="142" y2="212"/>
+<text class="t-mono t-sm" x="142" y="230" text-anchor="middle">1997</text>
+<text class="t-b t-md" x="142" y="254" text-anchor="middle">LSTM</text>
+<text class="t-muted t-sm" x="142" y="274" text-anchor="middle">게이트로 장기 기억</text>
+<circle class="f-rnn ring" cx="142" cy="165" r="7"/>
+<line class="ln st-base" x1="214" y1="158" x2="214" y2="118"/>
+<text class="t-b t-md" x="214" y="62" text-anchor="middle">신경망 LM</text>
+<text class="t-muted t-sm" x="214" y="82" text-anchor="middle">Bengio 등</text>
+<text class="t-mono t-sm" x="214" y="108" text-anchor="middle">2003</text>
+<circle class="f-base ring" cx="214" cy="165" r="7"/>
+<line class="ln st-base" x1="286" y1="172" x2="286" y2="212"/>
+<text class="t-mono t-sm" x="286" y="230" text-anchor="middle">2013</text>
+<text class="t-b t-md" x="286" y="254" text-anchor="middle">Word2Vec</text>
+<text class="t-muted t-sm" x="286" y="274" text-anchor="middle">단어 임베딩</text>
+<circle class="f-base ring" cx="286" cy="165" r="7"/>
+<line class="ln st-rnn" x1="358" y1="158" x2="358" y2="118"/>
+<text class="t-b t-md" x="358" y="62" text-anchor="middle">GRU</text>
+<text class="t-muted t-sm" x="358" y="82" text-anchor="middle">더 단순한 게이트</text>
+<text class="t-mono t-sm" x="358" y="108" text-anchor="middle">2014</text>
+<circle class="f-rnn ring" cx="358" cy="165" r="7"/>
+<line class="ln st-attn" x1="430" y1="172" x2="430" y2="212"/>
+<text class="t-mono t-sm" x="430" y="230" text-anchor="middle">2014</text>
+<text class="t-b t-md" x="430" y="254" text-anchor="middle">Seq2Seq</text>
+<text class="t-muted t-sm" x="430" y="274" text-anchor="middle">인코더-디코더</text>
+<circle class="f-attn ring" cx="430" cy="165" r="7"/>
+<line class="ln st-attn" x1="502" y1="158" x2="502" y2="118"/>
+<text class="t-b t-md" x="502" y="62" text-anchor="middle">Attention</text>
+<text class="t-muted t-sm" x="502" y="82" text-anchor="middle">정렬하며 번역</text>
+<text class="t-mono t-sm" x="502" y="108" text-anchor="middle">2015</text>
+<circle class="f-attn ring" cx="502" cy="165" r="7"/>
+<line class="ln st-attn" x1="574" y1="172" x2="574" y2="212"/>
+<text class="t-mono t-sm" x="574" y="230" text-anchor="middle">2017</text>
+<text class="t-b t-md" x="574" y="254" text-anchor="middle">Transformer</text>
+<text class="t-muted t-sm" x="574" y="274" text-anchor="middle">순환 없는 구조</text>
+<circle class="f-attn ring" cx="574" cy="165" r="7"/>
+<line class="ln st-llm" x1="646" y1="158" x2="646" y2="118"/>
+<text class="t-b t-md" x="646" y="62" text-anchor="middle">GPT · BERT</text>
+<text class="t-muted t-sm" x="646" y="82" text-anchor="middle">사전학습 시대</text>
+<text class="t-mono t-sm" x="646" y="108" text-anchor="middle">2018</text>
+<circle class="f-llm ring" cx="646" cy="165" r="7"/>
+<line class="ln st-llm" x1="718" y1="172" x2="718" y2="212"/>
+<text class="t-mono t-sm" x="718" y="230" text-anchor="middle">2019</text>
+<text class="t-b t-md" x="718" y="254" text-anchor="middle">GPT-2 · T5</text>
+<text class="t-muted t-sm" x="718" y="274" text-anchor="middle">15억 파라미터</text>
+<circle class="f-llm ring" cx="718" cy="165" r="7"/>
+<line class="ln st-llm" x1="790" y1="158" x2="790" y2="118"/>
+<text class="t-b t-md" x="790" y="62" text-anchor="middle">GPT-3</text>
+<text class="t-muted t-sm" x="790" y="82" text-anchor="middle">인컨텍스트 학습</text>
+<text class="t-mono t-sm" x="790" y="108" text-anchor="middle">2020</text>
+<circle class="f-llm ring" cx="790" cy="165" r="7"/>
+<line class="ln st-llm" x1="862" y1="172" x2="862" y2="212"/>
+<text class="t-mono t-sm" x="862" y="230" text-anchor="middle">2022</text>
+<text class="t-b t-md" x="862" y="254" text-anchor="middle">ChatGPT</text>
+<text class="t-muted t-sm" x="862" y="274" text-anchor="middle">지시 튜닝 + RLHF</text>
+<circle class="f-llm ring" cx="862" cy="165" r="7"/>
+<line class="ln st-llm" x1="934" y1="158" x2="934" y2="118"/>
+<text class="t-b t-md" x="934" y="62" text-anchor="middle">GPT-4 · LLaMA</text>
+<text class="t-muted t-sm" x="934" y="82" text-anchor="middle">멀티모달 · 오픈 모델</text>
+<text class="t-mono t-sm" x="934" y="108" text-anchor="middle">2023</text>
+<circle class="f-llm ring" cx="934" cy="165" r="7"/>
+<line class="ln st-llm" x1="1006" y1="172" x2="1006" y2="212"/>
+<text class="t-mono t-sm" x="1006" y="230" text-anchor="middle">2024</text>
+<text class="t-b t-md" x="1006" y="254" text-anchor="middle">o1</text>
+<text class="t-muted t-sm" x="1006" y="274" text-anchor="middle">추론 모델</text>
+<circle class="f-llm ring" cx="1006" cy="165" r="7"/>
+<line class="ln st-llm" x1="1078" y1="158" x2="1078" y2="118"/>
+<text class="t-b t-md" x="1078" y="62" text-anchor="middle">DeepSeek-R1</text>
+<text class="t-muted t-sm" x="1078" y="82" text-anchor="middle">RL로 추론 학습</text>
+<text class="t-mono t-sm" x="1078" y="108" text-anchor="middle">2025</text>
+<circle class="f-llm ring" cx="1078" cy="165" r="7"/>
+      </svg>
+    </figure>
+    <div class="callout">모든 단계가 답하려 한 질문은 하나입니다. <b>앞에 나온 문맥을 어떻게 보존하고, 필요할 때 어떻게 꺼내 쓸 것인가?</b></div>
+  </div>
+  <p class="foot">점 사이 간격은 시간 비례가 아닙니다. 연도는 논문 또는 공개 시점 기준.</p>
+</section>
+
+<!-- ============ 3. 목차 ============ -->
+<section class="slide" data-part="base" data-chapter="시작" data-title="목차">
+  <header class="sh">
+    <p class="eyebrow">목차</p>
+    <h2>네 개의 장, 네 개의 질문</h2>
+  </header>
+  <div class="body">
+    <div class="toc-grid">
+      <button class="toc-card" style="--pc:var(--c-base)" data-goto="4">
+        <span class="n">01</span><h3>출발점</h3>
+        <p class="q">문장을 숫자로 어떻게 바꾸고, 다음 단어를 어떻게 예측할까?</p>
+        <p class="m">토큰화 · 임베딩<br>언어 모델 · n-gram</p>
+        <span class="go">4장부터 →</span>
+      </button>
+      <button class="toc-card" style="--pc:var(--c-rnn)" data-goto="6">
+        <span class="n">02</span><h3>순환의 시대</h3>
+        <p class="q">앞에서 읽은 문맥을 어떻게 기억하며 이어갈까?</p>
+        <p class="m">RNN · BPTT · 기울기 소실<br>LSTM · GRU</p>
+        <span class="go">6장부터 →</span>
+      </button>
+      <button class="toc-card" style="--pc:var(--c-attn)" data-goto="13">
+        <span class="n">03</span><h3>어텐션 혁명</h3>
+        <p class="q">필요한 문맥만 골라서 직접 볼 수는 없을까?</p>
+        <p class="m">Seq2Seq · Attention<br>Self-Attention · Transformer</p>
+        <span class="go">13장부터 →</span>
+      </button>
+      <button class="toc-card" style="--pc:var(--c-llm)" data-goto="19">
+        <span class="n">04</span><h3>규모의 시대</h3>
+        <p class="q">구조를 그대로 두고 크게 키우면 무엇이 생길까?</p>
+        <p class="m">BERT · GPT · 스케일링 법칙<br>RLHF · 추론 모델</p>
+        <span class="go">19장부터 →</span>
+      </button>
+    </div>
+  </div>
+  <p class="foot">카드를 누르면 해당 장으로 이동합니다. 23~25장은 한 장 요약, 용어, 주요 논문입니다.</p>
+</section>
+
+<!-- ============ 4. 텍스트를 숫자로 ============ -->
+<section class="slide" data-part="base" data-chapter="01 출발점" data-title="문장을 숫자 벡터로">
+  <header class="sh">
+    <p class="eyebrow">01 출발점 · 표현</p>
+    <h2>모든 NLP 모델은 문장을 숫자 벡터로 바꾸는 데서 시작한다</h2>
+  </header>
+  <div class="body" style="gap:24px">
+    <figure>
+      <svg class="dg" viewBox="0 0 1150 180" role="img" aria-label="원문을 토큰으로 나누고, 각 토큰을 정수 ID로 바꾼 뒤, ID마다 임베딩 벡터를 조회한다">
+<rect class="bx" x="0" y="60" width="200" height="56" rx="10"/><text class="t-md" x="100" y="94" text-anchor="middle">나는 학교에 간다</text>
+<path class="ln" d="M206,88 H266" marker-end="url(#ah-muted)"/><text class="t-sm t-acc t-b" x="236" y="76" text-anchor="middle">토큰화</text>
+<rect class="bx-acc" x="272" y="68" width="52" height="40" rx="7"/><text x="298" y="93" text-anchor="middle">나</text>
+<rect class="bx-acc" x="330" y="68" width="52" height="40" rx="7"/><text x="356" y="93" text-anchor="middle">는</text>
+<rect class="bx-acc" x="388" y="68" width="52" height="40" rx="7"/><text x="414" y="93" text-anchor="middle">학교</text>
+<rect class="bx-acc" x="446" y="68" width="52" height="40" rx="7"/><text x="472" y="93" text-anchor="middle">에</text>
+<rect class="bx-acc" x="504" y="68" width="52" height="40" rx="7"/><text x="530" y="93" text-anchor="middle">간다</text>
+<path class="ln" d="M564,88 H624" marker-end="url(#ah-muted)"/><text class="t-sm t-acc t-b" x="594" y="76" text-anchor="middle">ID 조회</text>
+<rect class="bx" x="630" y="68" width="52" height="40" rx="7"/><text class="t-mono t-sm" x="656" y="93" text-anchor="middle">1021</text>
+<rect class="bx" x="688" y="68" width="52" height="40" rx="7"/><text class="t-mono t-sm" x="714" y="93" text-anchor="middle">37</text>
+<rect class="bx" x="746" y="68" width="52" height="40" rx="7"/><text class="t-mono t-sm" x="772" y="93" text-anchor="middle">5180</text>
+<rect class="bx" x="804" y="68" width="52" height="40" rx="7"/><text class="t-mono t-sm" x="830" y="93" text-anchor="middle">22</text>
+<rect class="bx" x="862" y="68" width="52" height="40" rx="7"/><text class="t-mono t-sm" x="888" y="93" text-anchor="middle">3301</text>
+<path class="ln" d="M922,88 H982" marker-end="url(#ah-muted)"/><text class="t-sm t-acc t-b" x="952" y="76" text-anchor="middle">임베딩</text>
+<rect class="hc" x="988" y="52" width="26" height="17" rx="3" fill-opacity="0.85"/>
+<rect class="hc" x="988" y="71" width="26" height="17" rx="3" fill-opacity="0.3"/>
+<rect class="hc" x="988" y="90" width="26" height="17" rx="3" fill-opacity="0.6"/>
+<rect class="hc" x="988" y="109" width="26" height="17" rx="3" fill-opacity="0.2"/>
+<rect class="hc" x="1020" y="52" width="26" height="17" rx="3" fill-opacity="0.2"/>
+<rect class="hc" x="1020" y="71" width="26" height="17" rx="3" fill-opacity="0.7"/>
+<rect class="hc" x="1020" y="90" width="26" height="17" rx="3" fill-opacity="0.4"/>
+<rect class="hc" x="1020" y="109" width="26" height="17" rx="3" fill-opacity="0.9"/>
+<rect class="hc" x="1052" y="52" width="26" height="17" rx="3" fill-opacity="0.6"/>
+<rect class="hc" x="1052" y="71" width="26" height="17" rx="3" fill-opacity="0.55"/>
+<rect class="hc" x="1052" y="90" width="26" height="17" rx="3" fill-opacity="0.12"/>
+<rect class="hc" x="1052" y="109" width="26" height="17" rx="3" fill-opacity="0.5"/>
+<rect class="hc" x="1084" y="52" width="26" height="17" rx="3" fill-opacity="0.3"/>
+<rect class="hc" x="1084" y="71" width="26" height="17" rx="3" fill-opacity="0.9"/>
+<rect class="hc" x="1084" y="90" width="26" height="17" rx="3" fill-opacity="0.7"/>
+<rect class="hc" x="1084" y="109" width="26" height="17" rx="3" fill-opacity="0.2"/>
+<rect class="hc" x="1116" y="52" width="26" height="17" rx="3" fill-opacity="0.9"/>
+<rect class="hc" x="1116" y="71" width="26" height="17" rx="3" fill-opacity="0.2"/>
+<rect class="hc" x="1116" y="90" width="26" height="17" rx="3" fill-opacity="0.5"/>
+<rect class="hc" x="1116" y="109" width="26" height="17" rx="3" fill-opacity="0.65"/>
+<text class="t-muted t-sm" x="100" y="150" text-anchor="middle">원문</text>
+<text class="t-muted t-sm" x="406" y="150" text-anchor="middle">토큰</text>
+<text class="t-muted t-sm" x="764" y="150" text-anchor="middle">정수 ID</text>
+<text class="t-muted t-sm" x="1067" y="150" text-anchor="middle">임베딩 벡터 (예: 768차원)</text>
+      </svg>
+    </figure>
+    <div class="cols" style="grid-template-columns:1fr 1fr">
+      <div class="card">
+        <h3>원-핫 벡터에서 임베딩으로</h3>
+        <ul class="pts">
+          <li><span class="k">원-핫</span>: 어휘 크기만큼 긴 벡터에 1이 하나뿐. 모든 단어 사이 거리가 같아서 ‘고양이’와 ‘강아지’가 비슷하다는 걸 표현하지 못한다</li>
+          <li><span class="k">임베딩</span>: 수백 차원의 밀집 벡터. 비슷한 문맥에 나오는 단어끼리 가까운 위치에 놓인다</li>
+          <li>Word2Vec(2013): <span class="mono">king − man + woman ≈ queen</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>서브워드 토큰화</h3>
+        <ul class="pts">
+          <li>단어 전체 대신 자주 나오는 글자 조각 단위로 자른다 (BPE, WordPiece 등)</li>
+          <li>처음 보는 단어도 조각의 조합으로 표현할 수 있어 어휘 수만 개로 충분하다</li>
+          <li>예: <span class="mono">unbelievable → un · believ · able</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <p class="foot">토큰 분할 방식과 ID 값은 설명용 예시입니다. 실제 값은 토크나이저마다 다릅니다.</p>
+</section>
+
+<!-- ============ 5. 언어 모델 ============ -->
+<section class="slide" data-part="base" data-chapter="01 출발점" data-title="언어 모델 = 다음 단어 예측">
+  <header class="sh">
+    <p class="eyebrow">01 출발점 · 언어 모델</p>
+    <h2>언어 모델은 앞 문맥을 보고 다음 단어의 확률을 계산한다</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1.05fr 1fr;gap:34px">
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div class="eq" style="font-size:19px">P(w<sub>1</sub>, …, w<sub>T</sub>) = ∏<sub>t</sub> P(w<sub>t</sub> | w<sub>1</sub>, …, w<sub>t−1</sub>)</div>
+      <p class="txt">문장 전체의 확률을 “앞 문맥이 주어졌을 때 다음 단어가 나올 확률”의 곱으로 쪼갭니다.</p>
+      <div class="card" style="gap:14px">
+        <p class="prompt">오늘 날씨가 정말<span class="blank"></span></p>
+        <div class="hbars" role="img" aria-label="예시 확률: 좋다 0.38, 덥다 0.21, 춥다 0.17, 맑다 0.09, 그 외 0.15">
+          <div class="hb" title="좋다: 0.38"><span>좋다</span><span class="hb-track"><span class="hb-bar" style="width:76%"></span></span><span class="hb-v">0.38</span></div>
+          <div class="hb" title="덥다: 0.21"><span>덥다</span><span class="hb-track"><span class="hb-bar" style="width:42%"></span></span><span class="hb-v">0.21</span></div>
+          <div class="hb" title="춥다: 0.17"><span>춥다</span><span class="hb-track"><span class="hb-bar" style="width:34%"></span></span><span class="hb-v">0.17</span></div>
+          <div class="hb" title="맑다: 0.09"><span>맑다</span><span class="hb-track"><span class="hb-bar" style="width:18%"></span></span><span class="hb-v">0.09</span></div>
+          <div class="hb other" title="그 외 모든 단어: 0.15"><span>그 외</span><span class="hb-track"><span class="hb-bar" style="width:30%"></span></span><span class="hb-v">0.15</span></div>
+        </div>
+        <p class="note">예시 확률. 모든 후보의 합은 1</p>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <h3>통계 기반 n-gram의 한계</h3>
+        <ul class="pts">
+          <li>바로 앞 n−1개 단어만 본다 (trigram이면 2개)</li>
+          <li>학습 데이터에 없던 조합은 확률이 0이 되는 희소성 문제</li>
+          <li>‘고양이가 잔다’를 배워도 ‘강아지가 잔다’로 일반화하지 못한다</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>그래서 신경망이 필요했다</h3>
+        <ul class="pts">
+          <li>길이와 상관없이 앞 문맥 전체를 벡터로 요약</li>
+          <li>비슷한 단어는 비슷한 벡터라서 처음 보는 조합에도 일반화 (Bengio 등, 2003)</li>
+        </ul>
+      </div>
+      <div class="callout">GPT 같은 LLM의 학습 목표도 똑같이 <b>다음 토큰 예측</b>입니다.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6. RNN 구조 ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="RNN 구조">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · RNN</p>
+    <h2>RNN은 이전 시점의 상태를 다음 시점으로 넘긴다</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1.65fr 1fr;gap:36px;align-items:center">
+    <figure>
+      <svg class="dg" viewBox="0 0 720 305" role="img" aria-label="왼쪽은 자기 자신으로 돌아가는 고리가 있는 RNN 셀, 오른쪽은 이를 시간 축으로 펼쳐 네 시점이 은닉 상태를 차례로 넘기는 모습">
+        <path class="ln" d="M270,40 V32 H710 V40"/>
+        <text class="t-muted t-sm" x="490" y="22" text-anchor="middle">모든 시점이 같은 가중치 W를 공유</text>
+        <!-- folded -->
+        <rect class="bx-acc" x="30" y="120" width="90" height="60" rx="10"/>
+        <text class="t-b" x="75" y="155" text-anchor="middle">RNN</text>
+        <path class="ln" d="M75,250 V184" marker-end="url(#ah-muted)"/>
+        <text x="75" y="272" text-anchor="middle">x<tspan class="sb" dy="4">t</tspan></text>
+        <path class="ln" d="M75,120 V64" marker-end="url(#ah-muted)"/>
+        <text x="75" y="54" text-anchor="middle">y<tspan class="sb" dy="4">t</tspan></text>
+        <path class="ln-acc" d="M120,136 C168,136 168,166 124,166" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-sm" x="166" y="155">h</text>
+        <text class="t-muted" x="214" y="160" text-anchor="middle" style="font-size:28px">=</text>
+        <!-- unrolled -->
+        <path class="ln-acc" d="M238,150 H266" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-sm" x="248" y="140" text-anchor="middle">h<tspan class="sb" dy="3">0</tspan></text>
+        <rect class="bx-acc" x="270" y="120" width="80" height="60" rx="10"/>
+        <rect class="bx-acc" x="390" y="120" width="80" height="60" rx="10"/>
+        <rect class="bx-acc" x="510" y="120" width="80" height="60" rx="10"/>
+        <rect class="bx-acc" x="630" y="120" width="80" height="60" rx="10"/>
+        <text class="t-mono t-b" x="310" y="155" text-anchor="middle">W</text>
+        <text class="t-mono t-b" x="430" y="155" text-anchor="middle">W</text>
+        <text class="t-mono t-b" x="550" y="155" text-anchor="middle">W</text>
+        <text class="t-mono t-b" x="670" y="155" text-anchor="middle">W</text>
+        <path class="ln-acc" d="M350,150 H386" marker-end="url(#ah-rnn)"/>
+        <path class="ln-acc" d="M470,150 H506" marker-end="url(#ah-rnn)"/>
+        <path class="ln-acc" d="M590,150 H626" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-sm" x="369" y="141" text-anchor="middle">h<tspan class="sb" dy="3">1</tspan></text>
+        <text class="t-acc t-sm" x="489" y="141" text-anchor="middle">h<tspan class="sb" dy="3">2</tspan></text>
+        <text class="t-acc t-sm" x="609" y="141" text-anchor="middle">h<tspan class="sb" dy="3">3</tspan></text>
+        <path class="ln" d="M310,250 V184" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M430,250 V184" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M550,250 V184" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M670,250 V184" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M310,120 V64" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M430,120 V64" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M550,120 V64" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M670,120 V64" marker-end="url(#ah-muted)"/>
+        <text x="310" y="54" text-anchor="middle">y<tspan class="sb" dy="4">1</tspan></text>
+        <text x="430" y="54" text-anchor="middle">y<tspan class="sb" dy="4">2</tspan></text>
+        <text x="550" y="54" text-anchor="middle">y<tspan class="sb" dy="4">3</tspan></text>
+        <text x="670" y="54" text-anchor="middle">y<tspan class="sb" dy="4">4</tspan></text>
+        <text x="310" y="272" text-anchor="middle">x<tspan class="sb" dy="4">1</tspan></text>
+        <text x="430" y="272" text-anchor="middle">x<tspan class="sb" dy="4">2</tspan></text>
+        <text x="550" y="272" text-anchor="middle">x<tspan class="sb" dy="4">3</tspan></text>
+        <text x="670" y="272" text-anchor="middle">x<tspan class="sb" dy="4">4</tspan></text>
+        <text class="t-muted t-sm" x="310" y="296" text-anchor="middle">나는</text>
+        <text class="t-muted t-sm" x="430" y="296" text-anchor="middle">오늘</text>
+        <text class="t-muted t-sm" x="550" y="296" text-anchor="middle">학교에</text>
+        <text class="t-muted t-sm" x="670" y="296" text-anchor="middle">간다</text>
+      </svg>
+      <figcaption>왼쪽의 고리를 시간 축으로 펼치면 오른쪽이 됩니다. 은닉 상태 h가 한 칸씩 전달됩니다.</figcaption>
+    </figure>
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div class="eq">
+        <div>h<sub>t</sub> = tanh(W<sub>hh</sub>h<sub>t−1</sub> + W<sub>xh</sub>x<sub>t</sub> + b)</div>
+        <div>y<sub>t</sub> = W<sub>hy</sub>h<sub>t</sub></div>
+      </div>
+      <ul class="pts lg">
+        <li><span class="k">은닉 상태 h<sub>t</sub></span>는 지금까지 읽은 내용의 요약, 일종의 메모리</li>
+        <li>같은 가중치를 매 시점 재사용하므로 문장 길이에 제한이 없다</li>
+        <li>학습은 시간 축으로 펼친 뒤 역전파한다 <span class="note">(BPTT, Backpropagation Through Time)</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="foot">Rumelhart, Hinton &amp; Williams (1986) · Elman, “Finding Structure in Time” (1990)</p>
+</section>
+
+<!-- ============ 7. RNN 입출력 형태 ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="RNN 입출력 형태">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · 활용</p>
+    <h2>입력과 출력의 개수에 따라 쓰임새가 달라진다</h2>
+  </header>
+  <div class="body">
+    <div class="three">
+<div class="card" style="gap:6px">
+  <h3>다대일 <span class="note mono">many-to-one</span></h3>
+  <svg class="dg" viewBox="0 0 320 190" role="img" aria-label="다대일 구조: 감성 분류"><path class="ln-acc" d="M100,95 H123" marker-end="url(#ah-rnn)"/>
+<path class="ln-acc" d="M195,95 H218" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="30" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="65" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M65,158 V118" marker-end="url(#ah-muted)"/><text x="65" y="178" text-anchor="middle">이</text>
+<rect class="bx-acc" x="125" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="160" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M160,158 V118" marker-end="url(#ah-muted)"/><text x="160" y="178" text-anchor="middle">영화</text>
+<rect class="bx-acc" x="220" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="255" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M255,158 V118" marker-end="url(#ah-muted)"/><text x="255" y="178" text-anchor="middle">최고야</text>
+<path class="ln" d="M255,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="255" y="28" text-anchor="middle">긍정</text></svg>
+  <p class="txt" style="font-size:17px"><span class="k acc">감성 분류</span>: 문장을 끝까지 읽고 마지막 상태로 하나의 답을 낸다</p>
+</div>
+<div class="card" style="gap:6px">
+  <h3>일대다 <span class="note mono">one-to-many</span></h3>
+  <svg class="dg" viewBox="0 0 320 190" role="img" aria-label="일대다 구조: 이미지 캡션"><path class="ln-acc" d="M100,95 H123" marker-end="url(#ah-rnn)"/>
+<path class="ln-acc" d="M195,95 H218" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="30" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="65" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M65,158 V118" marker-end="url(#ah-muted)"/><text x="65" y="178" text-anchor="middle">[이미지]</text>
+<path class="ln" d="M65,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="65" y="28" text-anchor="middle">개가</text>
+<rect class="bx-acc" x="125" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="160" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M160,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="160" y="28" text-anchor="middle">공을</text>
+<rect class="bx-acc" x="220" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="255" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M255,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="255" y="28" text-anchor="middle">문다</text></svg>
+  <p class="txt" style="font-size:17px"><span class="k acc">이미지 캡션</span>: 입력 하나에서 시작해 단어를 차례로 생성한다</p>
+</div>
+<div class="card" style="gap:6px">
+  <h3>다대다 <span class="note mono">many-to-many</span></h3>
+  <svg class="dg" viewBox="0 0 320 190" role="img" aria-label="다대다 구조: 품사 태깅"><path class="ln-acc" d="M100,95 H123" marker-end="url(#ah-rnn)"/>
+<path class="ln-acc" d="M195,95 H218" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="30" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="65" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M65,158 V118" marker-end="url(#ah-muted)"/><text x="65" y="178" text-anchor="middle">나는</text>
+<path class="ln" d="M65,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="65" y="28" text-anchor="middle">대명사</text>
+<rect class="bx-acc" x="125" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="160" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M160,158 V118" marker-end="url(#ah-muted)"/><text x="160" y="178" text-anchor="middle">학교에</text>
+<path class="ln" d="M160,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="160" y="28" text-anchor="middle">명사</text>
+<rect class="bx-acc" x="220" y="75" width="70" height="40" rx="8"/><text class="t-mono t-sm" x="255" y="100" text-anchor="middle">RNN</text>
+<path class="ln" d="M255,158 V118" marker-end="url(#ah-muted)"/><text x="255" y="178" text-anchor="middle">간다</text>
+<path class="ln" d="M255,75 V38" marker-end="url(#ah-muted)"/><text class="t-b t-acc" x="255" y="28" text-anchor="middle">동사</text></svg>
+  <p class="txt" style="font-size:17px"><span class="k acc">품사 태깅</span>: 입력 하나마다 출력 하나를 바로 낸다</p>
+</div>
+    </div>
+    <div class="callout">입력을 끝까지 읽은 뒤 <b>길이가 다른 문장</b>을 출력하는 형태(번역)는 03장의 Seq2Seq에서 이어집니다.</div>
+  </div>
+</section>
+
+<!-- ============ 8. RNN 한계 ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="RNN의 한계">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · 한계</p>
+    <h2>RNN의 약점: 먼 과거를 잊고, 한 칸씩만 계산한다</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1.25fr 1fr;gap:24px">
+    <div class="card" style="gap:12px">
+      <h3>① 기울기 소실 · 폭발</h3>
+      <p class="txt" style="font-size:17px">나는 <b class="acc">프랑스</b>에서 태어났다. … (스무 단어) … 그래서 나는 <span class="mono acc">____</span>를 유창하게 한다</p>
+      <figure>
+        <svg class="dg" viewBox="0 0 540 205" role="img" aria-label="손실에서 거꾸로 전달되는 기울기가 단계마다 0.6배로 줄어 10단계 앞에서는 0.01로 거의 사라진다">
+<text class="t-muted t-sm" x="24" y="16">거꾸로 전달되는 기울기의 크기</text>
+<g><title>시점 1: 0.010</title><path class="bar" d="M30,168 V167.4 Q30,166.7 30.6,166.7 H63.4 Q64,166.7 64,167.4 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="47" y="186" text-anchor="middle">1</text>
+<text class="t-mono t-sm" x="47" y="160.7" text-anchor="middle">0.01</text>
+<g><title>시점 2: 0.017</title><path class="bar" d="M80,168 V166.9 Q80,165.9 81.1,165.9 H112.9 Q114,165.9 114,166.9 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="97" y="186" text-anchor="middle">2</text>
+<g><title>시점 3: 0.028</title><path class="bar" d="M130,168 V166.2 Q130,164.4 131.8,164.4 H162.2 Q164,164.4 164,166.2 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="147" y="186" text-anchor="middle">3</text>
+<g><title>시점 4: 0.047</title><path class="bar" d="M180,168 V165 Q180,162 183,162 H211 Q214,162 214,165 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="197" y="186" text-anchor="middle">4</text>
+<text class="t-mono t-sm" x="197" y="156" text-anchor="middle">0.05</text>
+<g><title>시점 5: 0.078</title><path class="bar" d="M230,168 V162 Q230,158 234,158 H260 Q264,158 264,162 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="247" y="186" text-anchor="middle">5</text>
+<g><title>시점 6: 0.130</title><path class="bar" d="M280,168 V155.4 Q280,151.4 284,151.4 H310 Q314,151.4 314,155.4 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="297" y="186" text-anchor="middle">6</text>
+<g><title>시점 7: 0.216</title><path class="bar" d="M330,168 V144.4 Q330,140.4 334,140.4 H360 Q364,140.4 364,144.4 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="347" y="186" text-anchor="middle">7</text>
+<text class="t-mono t-sm" x="347" y="134.4" text-anchor="middle">0.22</text>
+<g><title>시점 8: 0.360</title><path class="bar" d="M380,168 V125.9 Q380,121.9 384,121.9 H410 Q414,121.9 414,125.9 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="397" y="186" text-anchor="middle">8</text>
+<g><title>시점 9: 0.600</title><path class="bar" d="M430,168 V95.2 Q430,91.2 434,91.2 H460 Q464,91.2 464,95.2 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="447" y="186" text-anchor="middle">9</text>
+<g><title>시점 10: 1.000</title><path class="bar" d="M480,168 V44 Q480,40 484,40 H510 Q514,40 514,44 V168 Z"/></g>
+<text class="t-mono t-sm t-muted" x="497" y="186" text-anchor="middle">10</text>
+<text class="t-mono t-sm" x="497" y="34" text-anchor="middle">1.0</text>
+<line class="grid" x1="24" y1="168" x2="524" y2="168" style="stroke:var(--line-strong)"/>
+<text class="t-acc t-xs t-b" x="47" y="202" text-anchor="middle">↑ 단서(프랑스)</text>
+<text class="t-acc t-xs t-b" x="497" y="202" text-anchor="middle">↑ 빈칸(손실)</text>
+<text class="t-muted t-xs" x="272" y="202" text-anchor="middle">시점 t</text>
+        </svg>
+      </figure>
+      <p class="small">∂h<sub>t</sub>/∂h<sub>k</sub> = ∏ ∂h<sub>i</sub>/∂h<sub>i−1</sub>. 같은 행렬과 tanh′(≤ 1)가 계속 곱해지므로 1보다 작으면 사라지고, 크면 폭발한다. 폭발은 gradient clipping으로 막을 수 있지만 소실은 구조를 바꿔야 한다.</p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <h3>② 순차 계산</h3>
+        <figure>
+          <svg class="dg" viewBox="0 0 440 92" role="img" aria-label="h1이 끝나야 h2를, h2가 끝나야 h3를 계산할 수 있다">
+<rect class="bx-acc" x="4" y="14" width="56" height="36" rx="7"/><text class="t-mono t-sm" x="32" y="37" text-anchor="middle">h<tspan class="sb" dy="3">1</tspan></text>
+<path class="ln-acc" d="M60,32 H74" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="76" y="14" width="56" height="36" rx="7"/><text class="t-mono t-sm" x="104" y="37" text-anchor="middle">h<tspan class="sb" dy="3">2</tspan></text>
+<path class="ln-acc" d="M132,32 H146" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="148" y="14" width="56" height="36" rx="7"/><text class="t-mono t-sm" x="176" y="37" text-anchor="middle">h<tspan class="sb" dy="3">3</tspan></text>
+<path class="ln-acc" d="M204,32 H218" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="220" y="14" width="56" height="36" rx="7"/><text class="t-mono t-sm" x="248" y="37" text-anchor="middle">h<tspan class="sb" dy="3">4</tspan></text>
+<path class="ln-acc" d="M276,32 H290" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="292" y="14" width="56" height="36" rx="7"/><text class="t-mono t-sm" x="320" y="37" text-anchor="middle">h<tspan class="sb" dy="3">5</tspan></text>
+<path class="ln-acc" d="M348,32 H362" marker-end="url(#ah-rnn)"/>
+<rect class="bx-acc" x="364" y="14" width="56" height="36" rx="7"/><text class="t-mono t-sm" x="392" y="37" text-anchor="middle">h<tspan class="sb" dy="3">6</tspan></text>
+<text class="t-muted t-sm" x="214" y="80" text-anchor="middle">앞 계산이 끝나야 다음 계산을 시작</text>
+          </svg>
+        </figure>
+        <p class="small">h<sub>t</sub>는 h<sub>t−1</sub>이 끝나야 계산할 수 있다. 문장이 길수록 느리고, 수천 개 코어를 가진 GPU를 제대로 쓰지 못한다.</p>
+      </div>
+      <div class="card">
+        <h3>③ 고정 크기 요약</h3>
+        <p class="small" style="color:var(--ink)">문장이 아무리 길어도 은닉 상태 벡터 하나에 담아야 한다. 이 문제는 03장에서 다시 등장한다.</p>
+      </div>
+    </div>
+  </div>
+  <p class="foot">그래프는 기울기가 단계마다 0.6배가 된다고 가정한 예시입니다. 단서(프랑스)에서 빈칸까지 거리가 멀수록 학습 신호가 약해집니다.</p>
+</section>
+
+<!-- ============ 9. LSTM 셀 ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="LSTM 셀">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · LSTM (1997)</p>
+    <h2>LSTM: 별도의 기억 통로와 세 개의 게이트</h2>
+  </header>
+  <div class="body" style="grid-template-columns:650px 1fr;gap:34px;align-items:center">
+    <figure>
+      <svg class="dg" viewBox="0 0 640 360" role="img" aria-label="LSTM 셀: 위쪽 셀 상태 통로를 망각 게이트가 곱해 지우고 입력 게이트가 더해 기록하며, 출력 게이트가 내보낼 은닉 상태를 정한다">
+        <rect class="bx-soft" x="60" y="36" width="520" height="284" rx="18"/>
+        <!-- cell state highway -->
+        <path class="ln-acc ln-thick" d="M0,80 H636" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-sm t-mono" x="6" y="68">c<tspan class="sb" dy="3">t−1</tspan></text>
+        <text class="t-acc t-sm t-mono" x="634" y="68" text-anchor="end">c<tspan class="sb" dy="3">t</tspan></text>
+        <text class="t-acc t-sm" x="410" y="68" text-anchor="middle">셀 상태: 기억 통로</text>
+        <!-- inputs -->
+        <path class="ln" d="M0,262 H440"/>
+        <path class="ln" d="M130,352 V262"/>
+        <circle cx="130" cy="262" r="3.5" style="fill:var(--muted)"/>
+        <text class="t-sm t-mono" x="6" y="252">h<tspan class="sb" dy="3">t−1</tspan></text>
+        <text class="t-sm t-mono" x="140" y="348">x<tspan class="sb" dy="3">t</tspan></text>
+        <path class="ln" d="M190,262 V232" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M270,262 V232" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M350,262 V232" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M440,262 V232" marker-end="url(#ah-muted)"/>
+        <!-- gates -->
+        <rect class="bx-acc" x="162" y="190" width="56" height="40" rx="7"/>
+        <rect class="bx-acc" x="242" y="190" width="56" height="40" rx="7"/>
+        <rect class="bx" x="322" y="190" width="56" height="40" rx="7"/>
+        <rect class="bx-acc" x="412" y="190" width="56" height="40" rx="7"/>
+        <text class="t-md" x="190" y="208" text-anchor="middle">σ</text><text class="t-xs t-muted" x="190" y="223" text-anchor="middle">망각 f</text>
+        <text class="t-md" x="270" y="208" text-anchor="middle">σ</text><text class="t-xs t-muted" x="270" y="223" text-anchor="middle">입력 i</text>
+        <text class="t-sm" x="350" y="208" text-anchor="middle">tanh</text><text class="t-xs t-muted" x="350" y="223" text-anchor="middle">후보 c̃</text>
+        <text class="t-md" x="440" y="208" text-anchor="middle">σ</text><text class="t-xs t-muted" x="440" y="223" text-anchor="middle">출력 o</text>
+        <!-- forget -->
+        <path class="ln" d="M190,190 V95" marker-end="url(#ah-muted)"/>
+        <!-- input -->
+        <path class="ln" d="M270,190 V140 H296" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M350,190 V140 H324" marker-end="url(#ah-muted)"/>
+        <circle class="op" cx="310" cy="140" r="12"/><text x="310" y="145" text-anchor="middle">×</text>
+        <path class="ln" d="M310,128 V95" marker-end="url(#ah-muted)"/>
+        <!-- ops on highway -->
+        <circle class="op" cx="190" cy="80" r="13"/><text class="t-md" x="190" y="86" text-anchor="middle">×</text>
+        <circle class="op" cx="310" cy="80" r="13"/><text class="t-md" x="310" y="86" text-anchor="middle">+</text>
+        <!-- output -->
+        <path class="ln" d="M505,80 V124" marker-end="url(#ah-muted)"/>
+        <rect class="bx" x="477" y="126" width="56" height="28" rx="6"/>
+        <text class="t-sm" x="505" y="145" text-anchor="middle">tanh</text>
+        <path class="ln" d="M505,154 V194" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M468,208 H491" marker-end="url(#ah-muted)"/>
+        <circle class="op" cx="505" cy="208" r="12"/><text x="505" y="213" text-anchor="middle">×</text>
+        <path class="ln-acc" d="M505,220 V296 H636" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-sm t-mono" x="634" y="286" text-anchor="end">h<tspan class="sb" dy="3">t</tspan></text>
+      </svg>
+    </figure>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="eq" style="font-size:15.5px;line-height:1.95">
+        <div class="row"><span>f<sub>t</sub> = σ(W<sub>f</sub>[h<sub>t−1</sub>, x<sub>t</sub>] + b<sub>f</sub>)</span><span class="tag">망각</span></div>
+        <div class="row"><span>i<sub>t</sub> = σ(W<sub>i</sub>[h<sub>t−1</sub>, x<sub>t</sub>] + b<sub>i</sub>)</span><span class="tag">입력</span></div>
+        <div class="row"><span>c̃<sub>t</sub> = tanh(W<sub>c</sub>[h<sub>t−1</sub>, x<sub>t</sub>] + b<sub>c</sub>)</span><span class="tag">후보</span></div>
+        <div class="row hl"><span>c<sub>t</sub> = f<sub>t</sub> ⊙ c<sub>t−1</sub> + i<sub>t</sub> ⊙ c̃<sub>t</sub></span><span class="tag">셀 갱신</span></div>
+        <div class="row"><span>o<sub>t</sub> = σ(W<sub>o</sub>[h<sub>t−1</sub>, x<sub>t</sub>] + b<sub>o</sub>)</span><span class="tag">출력</span></div>
+        <div class="row"><span>h<sub>t</sub> = o<sub>t</sub> ⊙ tanh(c<sub>t</sub>)</span><span class="tag">은닉</span></div>
+      </div>
+      <p class="small">σ는 0~1 사이 값을 내는 밸브로 “얼마나 통과시킬지”를 정합니다. ⊙는 원소별 곱입니다.</p>
+    </div>
+  </div>
+  <p class="foot">Hochreiter &amp; Schmidhuber (1997). 지금 쓰는 형태의 망각 게이트는 Gers 등(2000)이 추가했습니다.</p>
+</section>
+
+<!-- ============ 10. LSTM 핵심 ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="LSTM이 기울기를 지키는 방법">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · LSTM의 핵심</p>
+    <h2>곱셈을 반복하는 대신 덧셈으로 기억을 갱신한다</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1fr 1.15fr;gap:30px">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card hi" style="gap:4px"><h3>망각 게이트 f</h3><p class="txt" style="font-size:16.5px">이전 기억 중 무엇을 지울까? <span class="note">0이면 지우고 1이면 그대로 둔다</span></p></div>
+      <div class="card" style="gap:4px"><h3>입력 게이트 i</h3><p class="txt" style="font-size:16.5px">새 정보 중 무엇을 셀 상태에 기록할까?</p></div>
+      <div class="card" style="gap:4px"><h3>출력 게이트 o</h3><p class="txt" style="font-size:16.5px">기억 중 무엇을 지금 h<sub>t</sub>로 내보낼까?</p></div>
+      <p class="small">예: “철수는 … 영희는 …”처럼 주어가 바뀌면 망각 게이트가 이전 주어 정보를 지우고, 입력 게이트가 새 주어를 기록한다.</p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <figure>
+        <svg class="dg" viewBox="0 0 520 205" role="img" aria-label="RNN은 기울기가 단계마다 W와 tanh 미분을 곱하며 약해지고, LSTM 셀 상태는 망각 게이트 값만 곱해 거의 그대로 전달된다">
+<text x="0" y="18"><tspan class="t-b">RNN</tspan><tspan class="t-muted t-sm" dx="8">매 단계 W와 tanh′가 곱해져 약해진다</tspan></text>
+<rect class="bx" x="20" y="32" width="60" height="40" rx="8"/><text class="t-mono" x="50" y="57" text-anchor="middle">h<tspan class="sb" dy="4">t−3</tspan></text>
+<rect class="bx" x="160" y="32" width="60" height="40" rx="8"/><text class="t-mono" x="190" y="57" text-anchor="middle">h<tspan class="sb" dy="4">t−2</tspan></text>
+<rect class="bx" x="300" y="32" width="60" height="40" rx="8"/><text class="t-mono" x="330" y="57" text-anchor="middle">h<tspan class="sb" dy="4">t−1</tspan></text>
+<rect class="bx" x="440" y="32" width="60" height="40" rx="8"/><text class="t-mono" x="470" y="57" text-anchor="middle">h<tspan class="sb" dy="4">t</tspan></text>
+<path class="ln-acc" d="M157,52 H82" style="stroke-width:1.4;opacity:0.35" marker-end="url(#ah-rnn)"/>
+<text class="t-mono t-xs t-muted" x="120" y="44" text-anchor="middle">×W·tanh′</text>
+<path class="ln-acc" d="M297,52 H222" style="stroke-width:2.4;opacity:0.6" marker-end="url(#ah-rnn)"/>
+<text class="t-mono t-xs t-muted" x="260" y="44" text-anchor="middle">×W·tanh′</text>
+<path class="ln-acc" d="M437,52 H362" style="stroke-width:4.0;opacity:1" marker-end="url(#ah-rnn)"/>
+<text class="t-mono t-xs t-muted" x="400" y="44" text-anchor="middle">×W·tanh′</text>
+<text x="0" y="122"><tspan class="t-b">LSTM</tspan><tspan class="t-muted t-sm" dx="8">셀 상태 경로는 f만 곱해져 거의 그대로 전달된다</tspan></text>
+<rect class="bx-acc" x="20" y="136" width="60" height="40" rx="8"/><text class="t-mono" x="50" y="161" text-anchor="middle">c<tspan class="sb" dy="4">t−3</tspan></text>
+<rect class="bx-acc" x="160" y="136" width="60" height="40" rx="8"/><text class="t-mono" x="190" y="161" text-anchor="middle">c<tspan class="sb" dy="4">t−2</tspan></text>
+<rect class="bx-acc" x="300" y="136" width="60" height="40" rx="8"/><text class="t-mono" x="330" y="161" text-anchor="middle">c<tspan class="sb" dy="4">t−1</tspan></text>
+<rect class="bx-acc" x="440" y="136" width="60" height="40" rx="8"/><text class="t-mono" x="470" y="161" text-anchor="middle">c<tspan class="sb" dy="4">t</tspan></text>
+<path class="ln-acc" d="M157,156 H82" style="stroke-width:3.6" marker-end="url(#ah-rnn)"/>
+<text class="t-mono t-xs t-muted" x="120" y="148" text-anchor="middle">× f</text>
+<path class="ln-acc" d="M297,156 H222" style="stroke-width:3.6" marker-end="url(#ah-rnn)"/>
+<text class="t-mono t-xs t-muted" x="260" y="148" text-anchor="middle">× f</text>
+<path class="ln-acc" d="M437,156 H362" style="stroke-width:3.6" marker-end="url(#ah-rnn)"/>
+<text class="t-mono t-xs t-muted" x="400" y="148" text-anchor="middle">× f</text>
+<text class="t-muted t-xs" x="500" y="198" text-anchor="end">← 기울기가 흐르는 방향 (선 굵기 = 크기)</text>
+        </svg>
+      </figure>
+      <div class="eq" style="font-size:16px">∂c<sub>t</sub> / ∂c<sub>t−1</sub> = f<sub>t</sub> <span class="tag">(셀 상태 직접 경로 기준)</span></div>
+      <p class="small" style="color:var(--ink)">망각 게이트가 1에 가까우면 기울기가 수십~수백 단계를 건너도 살아남습니다. 이 <b class="acc">덧셈 경로</b> 발상은 훗날 Transformer의 잔차 연결(residual)로 이어집니다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 11. GRU ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="GRU">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · GRU (2014)</p>
+    <h2>GRU: 게이트를 두 개로 줄인 가벼운 LSTM</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1.45fr 1fr;gap:32px;align-items:center">
+    <figure>
+      <svg class="dg" viewBox="0 0 680 310" role="img" aria-label="GRU: 리셋 게이트가 후보 상태를 만들 때 과거를 얼마나 참고할지 정하고, 업데이트 게이트가 이전 상태와 후보를 섞는 비율을 정한다">
+        <rect class="bx" x="10" y="105" width="90" height="40" rx="8"/>
+        <text class="t-mono" x="55" y="130" text-anchor="middle">h<tspan class="sb" dy="4">t−1</tspan></text>
+        <rect class="bx" x="10" y="185" width="90" height="40" rx="8"/>
+        <text class="t-mono" x="55" y="210" text-anchor="middle">x<tspan class="sb" dy="4">t</tspan></text>
+        <path class="ln" d="M100,125 L150,165"/>
+        <path class="ln" d="M100,205 L150,165"/>
+        <circle cx="150" cy="165" r="4" style="fill:var(--muted)"/>
+        <path class="ln" d="M150,165 L188,67" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M150,165 H188" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M150,165 L188,263" marker-end="url(#ah-muted)"/>
+        <rect class="bx-acc" x="190" y="40" width="170" height="50" rx="9"/>
+        <text class="t-b" x="275" y="62" text-anchor="middle">리셋 게이트 r</text>
+        <text class="t-mono t-xs t-muted" x="275" y="80" text-anchor="middle">σ(W_r[h, x])</text>
+        <path class="ln" d="M275,90 V136" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-xs t-muted" x="285" y="118">r ⊙ h</text>
+        <rect class="bx" x="190" y="140" width="170" height="50" rx="9"/>
+        <text class="t-b" x="275" y="162" text-anchor="middle">후보 상태 h̃</text>
+        <text class="t-mono t-xs t-muted" x="275" y="180" text-anchor="middle">tanh(W[r⊙h, x])</text>
+        <rect class="bx-acc" x="190" y="240" width="170" height="50" rx="9"/>
+        <text class="t-b" x="275" y="262" text-anchor="middle">업데이트 게이트 z</text>
+        <text class="t-mono t-xs t-muted" x="275" y="280" text-anchor="middle">σ(W_z[h, x])</text>
+        <path class="ln" d="M360,165 H428" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-sm t-muted" x="394" y="157" text-anchor="middle">h̃</text>
+        <path class="ln" d="M360,265 H525 V212" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-sm t-muted" x="440" y="257">z</text>
+        <path class="ln-acc" d="M55,105 V24 H525 V118" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-sm" x="300" y="16" text-anchor="middle">이전 상태를 (1 − z) 비율만큼 그대로 전달</text>
+        <rect class="bx-acc" x="430" y="120" width="190" height="90" rx="12" style="stroke-width:2.2"/>
+        <text class="t-b" x="525" y="148" text-anchor="middle">섞기</text>
+        <text class="t-mono t-sm" x="525" y="170" text-anchor="middle">(1−z)⊙h + z⊙h̃</text>
+        <path class="ln-acc" d="M620,165 H672" marker-end="url(#ah-rnn)"/>
+        <text class="t-acc t-mono" x="646" y="154" text-anchor="middle">h<tspan class="sb" dy="4">t</tspan></text>
+      </svg>
+    </figure>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="eq" style="font-size:15.5px;line-height:1.9">
+        <div>z<sub>t</sub> = σ(W<sub>z</sub>[h<sub>t−1</sub>, x<sub>t</sub>])</div>
+        <div>r<sub>t</sub> = σ(W<sub>r</sub>[h<sub>t−1</sub>, x<sub>t</sub>])</div>
+        <div>h̃<sub>t</sub> = tanh(W[r<sub>t</sub> ⊙ h<sub>t−1</sub>, x<sub>t</sub>])</div>
+        <div class="hl">h<sub>t</sub> = (1 − z<sub>t</sub>) ⊙ h<sub>t−1</sub> + z<sub>t</sub> ⊙ h̃<sub>t</sub></div>
+      </div>
+      <ul class="pts">
+        <li>업데이트 게이트 z 하나가 ‘얼마나 유지할지’와 ‘얼마나 새로 쓸지’를 함께 정한다 (LSTM의 망각 + 입력 게이트)</li>
+        <li>셀 상태 없이 h 하나만 쓴다</li>
+        <li>가중치 묶음이 4개에서 3개로, 파라미터 약 25% 감소</li>
+        <li>성능은 과제에 따라 LSTM과 비슷한 경우가 많다 (Chung 등, 2014)</li>
+      </ul>
+    </div>
+  </div>
+  <p class="foot">Cho 등 (2014). z와 1−z의 위치는 문헌마다 반대로 쓰기도 합니다. 원 논문은 z가 이전 상태 쪽을 곱합니다.</p>
+</section>
+
+<!-- ============ 12. 비교 ============ -->
+<section class="slide" data-part="rnn" data-chapter="02 순환의 시대" data-title="RNN · LSTM · GRU 비교">
+  <header class="sh">
+    <p class="eyebrow">02 순환의 시대 · 정리</p>
+    <h2>RNN · LSTM · GRU 한눈에 비교</h2>
+  </header>
+  <div class="body" style="gap:20px">
+    <table class="tbl">
+      <thead><tr><th style="width:22%"></th><th>RNN</th><th>LSTM</th><th>GRU</th></tr></thead>
+      <tbody>
+        <tr><td class="rh">등장</td><td class="num">1986~90</td><td class="num">1997</td><td class="num">2014</td></tr>
+        <tr><td class="rh">게이트</td><td>없음</td><td>3개 (망각 · 입력 · 출력)</td><td>2개 (리셋 · 업데이트)</td></tr>
+        <tr><td class="rh">상태</td><td>h</td><td>h + 셀 상태 c</td><td>h</td></tr>
+        <tr><td class="rh">가중치 묶음</td><td class="num">1</td><td class="num">4</td><td class="num">3</td></tr>
+        <tr><td class="rh">파라미터 예 (d = n = 256)</td><td class="num">131,328</td><td class="num">525,312</td><td class="num">393,984</td></tr>
+        <tr><td class="rh">장기 의존성</td><td>약함</td><td class="best">강함</td><td class="best">강함</td></tr>
+        <tr><td class="rh">연산 비용</td><td class="best">낮음</td><td>높음</td><td>중간</td></tr>
+        <tr><td class="rh">주로 쓰인 곳</td><td>짧은 시퀀스, 개념 학습</td><td>번역 · 음성 인식 (2014~16년 전성기)</td><td>LSTM의 가벼운 대안</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">셋 모두에게 남은 한계: <b>① 한 단계씩 순서대로 계산해야 한다 ② 문맥 전체를 고정 크기 벡터 하나에 담는다.</b> 03장은 이 두 가지를 푸는 이야기입니다.</div>
+  </div>
+  <p class="foot">파라미터 수 = 묶음 수 × n(n + d + 1), 입력 차원 d · 은닉 차원 n · 편향 1세트 기준.</p>
+</section>
+
+<!-- ============ 13. Seq2Seq ============ -->
+<section class="slide" data-part="attn" data-chapter="03 어텐션 혁명" data-title="Seq2Seq">
+  <header class="sh">
+    <p class="eyebrow">03 어텐션 혁명 · Seq2Seq (2014)</p>
+    <h2>인코더-디코더: 입력을 다 읽고 나서 새 문장을 쓴다</h2>
+  </header>
+  <div class="body" style="gap:22px">
+    <figure>
+      <svg class="dg" viewBox="0 0 1150 300" role="img" aria-label="인코더 RNN이 '나는 너를 사랑해'를 읽어 고정 길이 벡터 c 하나로 요약하고, 디코더 RNN이 c만 보고 'I love you'를 생성한다">
+        <rect class="bx" x="40" y="110" width="90" height="54" rx="10"/>
+        <rect class="bx" x="170" y="110" width="90" height="54" rx="10"/>
+        <rect class="bx" x="300" y="110" width="90" height="54" rx="10"/>
+        <text x="85" y="142" text-anchor="middle">RNN</text><text x="215" y="142" text-anchor="middle">RNN</text><text x="345" y="142" text-anchor="middle">RNN</text>
+        <path class="ln" d="M130,137 H166" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M260,137 H296" marker-end="url(#ah-muted)"/>
+        <path class="ln-acc" d="M390,137 H436" marker-end="url(#ah-attn)"/>
+        <circle class="bx-acc" cx="470" cy="137" r="30" style="stroke-width:2.6"/>
+        <text class="t-lg t-acc" x="470" y="144" text-anchor="middle">c</text>
+        <text class="t-acc t-sm" x="470" y="92" text-anchor="middle">고정 길이 벡터 하나</text>
+        <text class="t-acc t-b" x="470" y="192" text-anchor="middle">병목</text>
+        <path class="ln-acc" d="M500,137 H546" marker-end="url(#ah-attn)"/>
+        <rect class="bx" x="550" y="110" width="90" height="54" rx="10"/>
+        <rect class="bx" x="680" y="110" width="90" height="54" rx="10"/>
+        <rect class="bx" x="810" y="110" width="90" height="54" rx="10"/>
+        <rect class="bx" x="940" y="110" width="90" height="54" rx="10"/>
+        <text x="595" y="142" text-anchor="middle">RNN</text><text x="725" y="142" text-anchor="middle">RNN</text><text x="855" y="142" text-anchor="middle">RNN</text><text x="985" y="142" text-anchor="middle">RNN</text>
+        <path class="ln" d="M640,137 H676" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M770,137 H806" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M900,137 H936" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M85,236 V168" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M215,236 V168" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M345,236 V168" marker-end="url(#ah-muted)"/>
+        <text x="85" y="258" text-anchor="middle">나는</text><text x="215" y="258" text-anchor="middle">너를</text><text x="345" y="258" text-anchor="middle">사랑해</text>
+        <path class="ln" d="M595,236 V168" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M725,236 V168" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M855,236 V168" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M985,236 V168" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-muted" x="595" y="258" text-anchor="middle">&lt;s&gt;</text><text class="t-mono t-muted" x="725" y="258" text-anchor="middle">I</text><text class="t-mono t-muted" x="855" y="258" text-anchor="middle">love</text><text class="t-mono t-muted" x="985" y="258" text-anchor="middle">you</text>
+        <path class="ln" d="M595,110 V62" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M725,110 V62" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M855,110 V62" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M985,110 V62" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-b" x="595" y="48" text-anchor="middle">I</text><text class="t-mono t-b" x="725" y="48" text-anchor="middle">love</text><text class="t-mono t-b" x="855" y="48" text-anchor="middle">you</text><text class="t-mono t-b" x="985" y="48" text-anchor="middle">&lt;/s&gt;</text>
+        <path class="ln" d="M40,282 H390" />
+        <text class="t-muted t-sm" x="215" y="298" text-anchor="middle">인코더: 입력 문장을 읽는다</text>
+        <path class="ln" d="M550,282 H1030" />
+        <text class="t-muted t-sm" x="790" y="298" text-anchor="middle">디코더: 직전 출력을 입력으로 받아 한 단어씩 생성</text>
+      </svg>
+    </figure>
+    <div class="cols" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="card"><h3>무엇이 새로웠나</h3><p class="small" style="color:var(--ink)">길이가 다른 입력과 출력을 연결했다. 번역, 요약, 챗봇의 기본 틀이 되었다.</p></div>
+      <div class="card hi"><h3>병목 문제</h3><p class="small" style="color:var(--ink)">문장 전체가 벡터 c 하나로 압축된다. 문장이 길어질수록 정보가 빠져 번역 품질이 떨어졌다.</p></div>
+      <div class="card"><h3>비유</h3><p class="small" style="color:var(--ink)">책 한 권을 읽고 메모 한 줄만 들고 번역하는 상황과 비슷하다.</p></div>
+    </div>
+  </div>
+  <p class="foot">Sutskever 등 (2014) · Cho 등 (2014). Sutskever 등은 입력 문장을 거꾸로 넣으면 앞부분 단어끼리 거리가 가까워져 성능이 오른다고 보고했습니다.</p>
+</section>
+
+<!-- ============ 14. Attention ============ -->
+<section class="slide" data-part="attn" data-chapter="03 어텐션 혁명" data-title="Attention">
+  <header class="sh">
+    <p class="eyebrow">03 어텐션 혁명 · Attention (2015)</p>
+    <h2>어텐션: 단어를 출력할 때마다 입력 전체를 다시 본다</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1.1fr 1fr;gap:34px;align-items:center">
+    <figure>
+      <svg class="dg" viewBox="0 0 620 340" role="img" aria-label="디코더가 love를 만들 때 인코더의 네 은닉 상태에 가중치 0.05, 0.10, 0.15, 0.70을 주어 가중합한 문맥 벡터를 사용한다">
+<line class="ln-acc" x1="90" y1="262" x2="310" y2="188" style="stroke-width:1.7;opacity:0.40"/>
+<line class="ln-acc" x1="230" y1="262" x2="310" y2="188" style="stroke-width:2.4;opacity:0.45"/>
+<line class="ln-acc" x1="370" y1="262" x2="310" y2="188" style="stroke-width:3.1;opacity:0.50"/>
+<line class="ln-acc" x1="510" y1="262" x2="310" y2="188" style="stroke-width:10.8;opacity:1.00"/>
+<text class="t-mono t-sm" x="186" y="228" text-anchor="end">0.05</text>
+<rect class="bx" x="35" y="262" width="110" height="40" rx="8"/><text class="t-mono" x="90" y="287" text-anchor="middle">h<tspan class="sb" dy="4">1</tspan></text>
+<text class="t-muted" x="90" y="326" text-anchor="middle">나는</text>
+<text class="t-mono t-sm" x="256" y="228" text-anchor="end">0.10</text>
+<rect class="bx" x="175" y="262" width="110" height="40" rx="8"/><text class="t-mono" x="230" y="287" text-anchor="middle">h<tspan class="sb" dy="4">2</tspan></text>
+<text class="t-muted" x="230" y="326" text-anchor="middle">너를</text>
+<text class="t-mono t-sm" x="354" y="228">0.15</text>
+<rect class="bx" x="315" y="262" width="110" height="40" rx="8"/><text class="t-mono" x="370" y="287" text-anchor="middle">h<tspan class="sb" dy="4">3</tspan></text>
+<text class="t-muted" x="370" y="326" text-anchor="middle">정말</text>
+<text class="t-mono t-sm t-acc t-b" x="446" y="218">0.70</text>
+<rect class="bx-acc" x="455" y="262" width="110" height="40" rx="8"/><text class="t-mono" x="510" y="287" text-anchor="middle">h<tspan class="sb" dy="4">4</tspan></text>
+<text class="t-b t-acc" x="510" y="326" text-anchor="middle">사랑해</text>
+        <rect class="bx-acc" x="225" y="140" width="170" height="46" rx="10"/>
+        <text class="t-mono" x="310" y="168" text-anchor="middle">c<tspan class="sb" dy="4">t</tspan><tspan dy="-4"> = Σ α</tspan><tspan class="sb" dy="4">i</tspan><tspan dy="-4">h</tspan><tspan class="sb" dy="4">i</tspan></text>
+        <path class="ln-acc" d="M310,140 V88" marker-end="url(#ah-attn)"/>
+        <rect class="bx" x="250" y="40" width="120" height="46" rx="10"/>
+        <text x="310" y="68" text-anchor="middle">디코더 s<tspan class="sb" dy="4">t</tspan></text>
+        <path class="ln" d="M150,63 H246" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-sm t-muted" x="142" y="67" text-anchor="end">s<tspan class="sb" dy="3">t−1</tspan></text>
+        <path class="ln" d="M370,63 H440" marker-end="url(#ah-muted)"/>
+        <text class="t-mono t-lg t-acc" x="450" y="69">love</text>
+        <text class="t-muted t-sm" x="402" y="168">가중합</text>
+      </svg>
+      <figcaption>‘love’를 만들 때 ‘사랑해’에 가장 큰 가중치가 실립니다. 선 굵기 = 어텐션 가중치 α (예시 값)</figcaption>
+    </figure>
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <ol class="steps">
+        <li><div><b>점수</b> <span class="mono">e<sub>i</sub> = score(s<sub>t−1</sub>, h<sub>i</sub>)</span><br><span class="small">지금 만들 단어와 각 입력 위치가 얼마나 관련 있는지 계산</span></div></li>
+        <li><div><b>가중치</b> <span class="mono">α = softmax(e)</span><br><span class="small">합이 1이 되도록 정규화</span></div></li>
+        <li><div><b>문맥</b> <span class="mono">c<sub>t</sub> = Σ α<sub>i</sub>h<sub>i</sub></span><br><span class="small">매 단계 새로 만드는 맞춤형 요약</span></div></li>
+      </ol>
+      <div class="card hi">
+        <ul class="pts">
+          <li>고정 벡터 병목이 사라져 긴 문장 번역이 크게 좋아졌다</li>
+          <li>α를 보면 모델이 어디를 보고 번역했는지 알 수 있다 (정렬)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <p class="foot">Bahdanau, Cho &amp; Bengio, “Neural Machine Translation by Jointly Learning to Align and Translate” (arXiv 2014, ICLR 2015)</p>
+</section>
+
+<!-- ============ 15. Self-attention ============ -->
+<section class="slide" data-part="attn" data-chapter="03 어텐션 혁명" data-title="셀프 어텐션">
+  <header class="sh">
+    <p class="eyebrow">03 어텐션 혁명 · Transformer (2017)</p>
+    <h2>셀프 어텐션: 문장 속 단어들이 서로를 직접 참조한다</h2>
+    <p class="lede">“Attention Is All You Need”(Vaswani 등, 2017)는 RNN을 완전히 빼고 어텐션만으로 모델을 만들었습니다.</p>
+  </header>
+  <div class="body" style="gap:18px">
+    <figure>
+      <svg class="dg" viewBox="0 0 1100 245" role="img" aria-label="'it'이 문장의 각 단어에 주는 어텐션. animal에 0.52로 가장 크고 street에 0.14">
+<path class="ln-acc" d="M750,190 Q400,-160 50,190" style="stroke-width:1.6;opacity:0.36"><title>it → The: 0.04</title></path>
+<path class="ln-acc" d="M750,190 Q450,-110 150,190" style="stroke-width:8.3;opacity:1.00"><title>it → animal: 0.52</title></path>
+<path class="ln-acc" d="M750,190 Q500,-60 250,190" style="stroke-width:1.4;opacity:0.34"><title>it → didn't: 0.03</title></path>
+<path class="ln-acc" d="M750,190 Q550,-10 350,190" style="stroke-width:1.6;opacity:0.36"><title>it → cross: 0.04</title></path>
+<path class="ln-acc" d="M750,190 Q600,40 450,190" style="stroke-width:1.3;opacity:0.33"><title>it → the: 0.02</title></path>
+<path class="ln-acc" d="M750,190 Q650,90 550,190" style="stroke-width:3;opacity:0.50"><title>it → street: 0.14</title></path>
+<path class="ln-acc" d="M750,190 Q700,140 650,190" style="stroke-width:1.4;opacity:0.34"><title>it → because: 0.03</title></path>
+<path class="ln-acc" d="M750,190 Q800,140 850,190" style="stroke-width:1.4;opacity:0.34"><title>it → was: 0.03</title></path>
+<path class="ln-acc" d="M750,190 Q850,90 950,190" style="stroke-width:1.4;opacity:0.34"><title>it → too: 0.03</title></path>
+<path class="ln-acc" d="M750,190 Q900,40 1050,190" style="stroke-width:1.8;opacity:0.38"><title>it → tired: 0.06</title></path>
+<text class="t-mono t-b t-acc" x="450" y="24" text-anchor="middle">0.52</text>
+<text class="t-mono t-sm" x="590" y="178" text-anchor="middle">0.14</text>
+<rect class="bx-soft" x="6" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="50" y="217" text-anchor="middle">The</text>
+<rect class="bx" x="106" y="192" width="88" height="38" rx="8"/>
+<text class="t-md t-b" x="150" y="217" text-anchor="middle">animal</text>
+<rect class="bx-soft" x="206" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="250" y="217" text-anchor="middle">didn't</text>
+<rect class="bx-soft" x="306" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="350" y="217" text-anchor="middle">cross</text>
+<rect class="bx-soft" x="406" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="450" y="217" text-anchor="middle">the</text>
+<rect class="bx" x="506" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="550" y="217" text-anchor="middle">street</text>
+<rect class="bx-soft" x="606" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="650" y="217" text-anchor="middle">because</text>
+<rect class="bx-acc" x="706" y="192" width="88" height="38" rx="8"/>
+<text class="t-md t-b t-acc" x="750" y="217" text-anchor="middle">it</text>
+<rect class="bx-soft" x="806" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="850" y="217" text-anchor="middle">was</text>
+<rect class="bx-soft" x="906" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="950" y="217" text-anchor="middle">too</text>
+<rect class="bx-soft" x="1006" y="192" width="88" height="38" rx="8"/>
+<text class="t-md " x="1050" y="217" text-anchor="middle">tired</text>
+      </svg>
+      <figcaption>예문: 그 동물은 너무 피곤해서 길을 건너지 않았다. 선 굵기 = ‘it’이 각 단어에 주는 가중치 (예시 값)</figcaption>
+    </figure>
+    <div class="cols" style="grid-template-columns:1fr 1fr">
+      <div class="card">
+        <h3>‘it’은 무엇을 가리킬까?</h3>
+        <p class="small" style="color:var(--ink)">마지막 단어 tired를 wide로 바꾸면 ‘it’은 street를 가리킵니다. 셀프 어텐션은 이런 관계를 문맥에 따라 매번 새로 계산합니다.</p>
+      </div>
+      <div class="card hi">
+        <h3>RNN과 무엇이 다른가</h3>
+        <p class="small" style="color:var(--ink)">RNN에서 animal의 정보는 6단계를 거쳐야 it에 닿지만, 셀프 어텐션은 한 번에 연결합니다. 모든 위치를 동시에 계산하므로 병렬 처리도 됩니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 16. QKV ============ -->
+<section class="slide" data-part="attn" data-chapter="03 어텐션 혁명" data-title="Q · K · V 계산">
+  <header class="sh">
+    <p class="eyebrow">03 어텐션 혁명 · Scaled Dot-Product Attention</p>
+    <h2>Q · K · V 세 벡터로 어텐션을 계산한다</h2>
+  </header>
+  <div class="body" style="gap:16px">
+    <div class="eq" style="font-size:22px;text-align:center;border-left:0;border-radius:10px;padding:12px">Attention(Q, K, V) = softmax( QK<sup>T</sup> / √d<sub>k</sub> ) V</div>
+    <figure style="max-width:1010px;margin:0 auto;width:100%">
+      <svg class="dg" viewBox="0 0 1000 285" role="img" aria-label="입력 X를 세 행렬로 투영해 Q, K, V를 만들고, Q와 K의 내적으로 n×n 점수 행렬을 만든 뒤 softmax로 가중치를 구해 V와 곱해 출력 Z를 얻는다">
+<text class="t-muted t-sm" x="40" y="74" text-anchor="middle">입력</text>
+<rect class="bx" x="10" y="85" width="60" height="120" rx="8"/><text class="t-lg" x="40" y="152" text-anchor="middle">X</text>
+<text class="t-mono t-sm t-muted" x="40" y="224" text-anchor="middle">n × d</text>
+<rect class="bx-acc" x="170" y="15" width="52" height="66" rx="8"/><text class="t-lg t-acc t-mono" x="196" y="55" text-anchor="middle">Q</text>
+<rect class="bx-acc" x="170" y="112" width="52" height="66" rx="8"/><text class="t-lg t-acc t-mono" x="196" y="152" text-anchor="middle">K</text>
+<rect class="bx-acc" x="170" y="209" width="52" height="66" rx="8"/><text class="t-lg t-acc t-mono" x="196" y="249" text-anchor="middle">V</text>
+<path class="ln" d="M70,145 L167,50" marker-end="url(#ah-muted)"/>
+<path class="ln" d="M70,145 H167" marker-end="url(#ah-muted)"/>
+<path class="ln" d="M70,145 L167,240" marker-end="url(#ah-muted)"/>
+<text class="t-mono t-xs t-muted" x="104" y="86">W<tspan class="sb" dy="3">Q</tspan></text>
+<text class="t-mono t-xs t-muted" x="112" y="138">W<tspan class="sb" dy="3">K</tspan></text>
+<text class="t-mono t-xs t-muted" x="104" y="218">W<tspan class="sb" dy="3">V</tspan></text>
+<text class="t-sm t-b" x="359" y="43" text-anchor="middle">QKᵀ: 점수 (n × n)</text>
+<rect class="hc-base" x="300" y="55" width="22" height="22" rx="3" fill-opacity="0.90"><title>1행 1열: 2.0</title></rect>
+<rect class="hc-base" x="324" y="55" width="22" height="22" rx="3" fill-opacity="0.28"><title>1행 2열: 0.5</title></rect>
+<rect class="hc-base" x="348" y="55" width="22" height="22" rx="3" fill-opacity="0.12"><title>1행 3열: 0.1</title></rect>
+<rect class="hc-base" x="372" y="55" width="22" height="22" rx="3" fill-opacity="0.20"><title>1행 4열: 0.3</title></rect>
+<rect class="hc-base" x="396" y="55" width="22" height="22" rx="3" fill-opacity="0.16"><title>1행 5열: 0.2</title></rect>
+<rect class="hc-base" x="300" y="79" width="22" height="22" rx="3" fill-opacity="0.24"><title>2행 1열: 0.4</title></rect>
+<rect class="hc-base" x="324" y="79" width="22" height="22" rx="3" fill-opacity="0.82"><title>2행 2열: 1.8</title></rect>
+<rect class="hc-base" x="348" y="79" width="22" height="22" rx="3" fill-opacity="0.53"><title>2행 3열: 1.1</title></rect>
+<rect class="hc-base" x="372" y="79" width="22" height="22" rx="3" fill-opacity="0.16"><title>2행 4열: 0.2</title></rect>
+<rect class="hc-base" x="396" y="79" width="22" height="22" rx="3" fill-opacity="0.33"><title>2행 5열: 0.6</title></rect>
+<rect class="hc-base" x="300" y="103" width="22" height="22" rx="3" fill-opacity="0.12"><title>3행 1열: 0.1</title></rect>
+<rect class="hc-base" x="324" y="103" width="22" height="22" rx="3" fill-opacity="0.57"><title>3행 2열: 1.2</title></rect>
+<rect class="hc-base" x="348" y="103" width="22" height="22" rx="3" fill-opacity="0.74"><title>3행 3열: 1.6</title></rect>
+<rect class="hc-base" x="372" y="103" width="22" height="22" rx="3" fill-opacity="0.45"><title>3행 4열: 0.9</title></rect>
+<rect class="hc-base" x="396" y="103" width="22" height="22" rx="3" fill-opacity="0.20"><title>3행 5열: 0.3</title></rect>
+<rect class="hc-base" x="300" y="127" width="22" height="22" rx="3" fill-opacity="0.16"><title>4행 1열: 0.2</title></rect>
+<rect class="hc-base" x="324" y="127" width="22" height="22" rx="3" fill-opacity="0.20"><title>4행 2열: 0.3</title></rect>
+<rect class="hc-base" x="348" y="127" width="22" height="22" rx="3" fill-opacity="0.41"><title>4행 3열: 0.8</title></rect>
+<rect class="hc-base" x="372" y="127" width="22" height="22" rx="3" fill-opacity="0.69"><title>4행 4열: 1.5</title></rect>
+<rect class="hc-base" x="396" y="127" width="22" height="22" rx="3" fill-opacity="0.49"><title>4행 5열: 1.0</title></rect>
+<rect class="hc-base" x="300" y="151" width="22" height="22" rx="3" fill-opacity="0.20"><title>5행 1열: 0.3</title></rect>
+<rect class="hc-base" x="324" y="151" width="22" height="22" rx="3" fill-opacity="0.37"><title>5행 2열: 0.7</title></rect>
+<rect class="hc-base" x="348" y="151" width="22" height="22" rx="3" fill-opacity="0.16"><title>5행 3열: 0.2</title></rect>
+<rect class="hc-base" x="372" y="151" width="22" height="22" rx="3" fill-opacity="0.53"><title>5행 4열: 1.1</title></rect>
+<rect class="hc-base" x="396" y="151" width="22" height="22" rx="3" fill-opacity="0.86"><title>5행 5열: 1.9</title></rect>
+<path class="ln" d="M222,48 L296,84" marker-end="url(#ah-muted)"/>
+<path class="ln" d="M222,145 L296,140" marker-end="url(#ah-muted)"/>
+<path class="ln" d="M424,114 H500" marker-end="url(#ah-muted)"/>
+<text class="t-mono t-xs" x="462" y="104" text-anchor="middle">÷ √dₖ</text>
+<text class="t-mono t-xs" x="462" y="134" text-anchor="middle">softmax</text>
+<text class="t-sm t-b" x="565" y="43" text-anchor="middle">가중치: 각 행의 합 = 1</text>
+<rect class="hc" x="506" y="55" width="22" height="22" rx="3" fill-opacity="1.00"><title>1행 1열: 0.58</title></rect>
+<rect class="hc" x="530" y="55" width="22" height="22" rx="3" fill-opacity="0.18"><title>1행 2열: 0.13</title></rect>
+<rect class="hc" x="554" y="55" width="22" height="22" rx="3" fill-opacity="0.11"><title>1행 3열: 0.09</title></rect>
+<rect class="hc" x="578" y="55" width="22" height="22" rx="3" fill-opacity="0.14"><title>1행 4열: 0.11</title></rect>
+<rect class="hc" x="602" y="55" width="22" height="22" rx="3" fill-opacity="0.12"><title>1행 5열: 0.10</title></rect>
+<rect class="hc" x="506" y="79" width="22" height="22" rx="3" fill-opacity="0.15"><title>2행 1열: 0.11</title></rect>
+<rect class="hc" x="530" y="79" width="22" height="22" rx="3" fill-opacity="0.75"><title>2행 2열: 0.45</title></rect>
+<rect class="hc" x="554" y="79" width="22" height="22" rx="3" fill-opacity="0.35"><title>2행 3열: 0.22</title></rect>
+<rect class="hc" x="578" y="79" width="22" height="22" rx="3" fill-opacity="0.11"><title>2행 4열: 0.09</title></rect>
+<rect class="hc" x="602" y="79" width="22" height="22" rx="3" fill-opacity="0.19"><title>2행 5열: 0.13</title></rect>
+<rect class="hc" x="506" y="103" width="22" height="22" rx="3" fill-opacity="0.10"><title>3행 1열: 0.08</title></rect>
+<rect class="hc" x="530" y="103" width="22" height="22" rx="3" fill-opacity="0.40"><title>3행 2열: 0.25</title></rect>
+<rect class="hc" x="554" y="103" width="22" height="22" rx="3" fill-opacity="0.63"><title>3행 3열: 0.38</title></rect>
+<rect class="hc" x="578" y="103" width="22" height="22" rx="3" fill-opacity="0.29"><title>3행 4열: 0.19</title></rect>
+<rect class="hc" x="602" y="103" width="22" height="22" rx="3" fill-opacity="0.13"><title>3행 5열: 0.10</title></rect>
+<rect class="hc" x="506" y="127" width="22" height="22" rx="3" fill-opacity="0.13"><title>4행 1열: 0.10</title></rect>
+<rect class="hc" x="530" y="127" width="22" height="22" rx="3" fill-opacity="0.15"><title>4행 2열: 0.11</title></rect>
+<rect class="hc" x="554" y="127" width="22" height="22" rx="3" fill-opacity="0.28"><title>4행 3열: 0.19</title></rect>
+<rect class="hc" x="578" y="127" width="22" height="22" rx="3" fill-opacity="0.62"><title>4행 4열: 0.37</title></rect>
+<rect class="hc" x="602" y="127" width="22" height="22" rx="3" fill-opacity="0.36"><title>4행 5열: 0.23</title></rect>
+<rect class="hc" x="506" y="151" width="22" height="22" rx="3" fill-opacity="0.12"><title>5행 1열: 0.09</title></rect>
+<rect class="hc" x="530" y="151" width="22" height="22" rx="3" fill-opacity="0.20"><title>5행 2열: 0.14</title></rect>
+<rect class="hc" x="554" y="151" width="22" height="22" rx="3" fill-opacity="0.10"><title>5행 3열: 0.09</title></rect>
+<rect class="hc" x="578" y="151" width="22" height="22" rx="3" fill-opacity="0.33"><title>5행 4열: 0.21</title></rect>
+<rect class="hc" x="602" y="151" width="22" height="22" rx="3" fill-opacity="0.80"><title>5행 5열: 0.47</title></rect>
+<path class="ln" d="M630,120 L686,139" marker-end="url(#ah-muted)"/>
+<path class="ln-acc" d="M222,242 H700 V163" marker-end="url(#ah-attn)"/>
+<circle class="op" cx="700" cy="145" r="16"/><text class="t-md" x="700" y="151" text-anchor="middle">×</text>
+<path class="ln" d="M716,145 H786" marker-end="url(#ah-muted)"/>
+<text class="t-muted t-sm" x="820" y="74" text-anchor="middle">출력</text>
+<rect class="bx-acc" x="790" y="85" width="60" height="120" rx="8"/><text class="t-lg t-acc" x="820" y="152" text-anchor="middle">Z</text>
+<text class="t-mono t-sm t-muted" x="820" y="224" text-anchor="middle">n × d</text>
+<path class="ln" d="M850,145 H926" marker-end="url(#ah-muted)"/>
+<text class="t-muted t-sm" x="934" y="150">다음 층</text>
+<text class="t-muted t-xs" x="462" y="262" text-anchor="middle">가중치 × V: 관련 있는 토큰의 내용을 많이 섞는다</text>
+      </svg>
+    </figure>
+    <div class="qkv">
+      <div class="card"><span class="ttl">Q 쿼리</span><p>지금 토큰이 던지는 질문. “나와 관련된 단어는?”</p></div>
+      <div class="card"><span class="ttl">K 키</span><p>각 토큰의 색인. Q와 내적해 관련도를 잰다</p></div>
+      <div class="card"><span class="ttl">V 값</span><p>실제로 가져올 내용. 가중치만큼 섞어 출력한다</p></div>
+      <div class="card hi"><span class="ttl">÷ √d<sub>k</sub></span><p>차원이 크면 내적이 커져 softmax가 한 칸에 쏠린다. 이를 막아 학습을 안정시킨다</p></div>
+    </div>
+  </div>
+  <p class="foot">도서관에 비유하면 Q는 검색어, K는 책의 색인, V는 책 내용입니다. 행렬 색의 진하기는 설명용 예시 값입니다.</p>
+</section>
+
+<!-- ============ 17. Transformer 구조 ============ -->
+<section class="slide" data-part="attn" data-chapter="03 어텐션 혁명" data-title="Transformer 구조">
+  <header class="sh">
+    <p class="eyebrow">03 어텐션 혁명 · 전체 구조</p>
+    <h2>Transformer 블록의 구성 요소</h2>
+  </header>
+  <div class="body" style="grid-template-columns:500px 1fr;gap:36px;align-items:center">
+    <figure>
+      <svg class="dg tf" viewBox="0 50 560 542" role="img" aria-label="왼쪽 인코더 블록은 셀프 어텐션과 피드포워드를 N번 쌓고, 오른쪽 디코더 블록은 마스크드 셀프 어텐션, 인코더 출력을 참조하는 크로스 어텐션, 피드포워드를 N번 쌓은 뒤 Linear와 Softmax로 다음 토큰 확률을 낸다">
+        <!-- encoder -->
+        <rect class="frame" x="30" y="250" width="230" height="220" rx="14"/>
+        <rect class="bx-acc" x="48" y="410" width="194" height="40" rx="8"/><text x="145" y="435" text-anchor="middle">멀티헤드 셀프 어텐션</text>
+        <rect class="bx-soft" x="48" y="370" width="194" height="22" rx="6"/><text class="t-xs t-muted" x="145" y="385" text-anchor="middle">Add &amp; Norm</text>
+        <rect class="bx" x="48" y="312" width="194" height="40" rx="8"/><text x="145" y="337" text-anchor="middle">피드포워드</text>
+        <rect class="bx-soft" x="48" y="272" width="194" height="22" rx="6"/><text class="t-xs t-muted" x="145" y="287" text-anchor="middle">Add &amp; Norm</text>
+        <text class="t-sm t-muted t-mono" x="40" y="465">× N</text>
+        <rect class="bx" x="48" y="520" width="194" height="34" rx="8"/><text x="145" y="542" text-anchor="middle">입력 임베딩</text>
+        <circle class="op" cx="145" cy="494" r="11"/><text x="145" y="499" text-anchor="middle">+</text>
+        <text class="t-xs t-muted" x="128" y="498" text-anchor="end">위치 인코딩</text>
+        <path class="ln" d="M145,520 V506"/>
+        <path class="ln" d="M145,483 V453" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M145,410 V395" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M145,370 V355" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M145,312 V297" marker-end="url(#ah-muted)"/>
+        <path class="ln-acc" d="M145,272 V222 H282 V332 H315" marker-end="url(#ah-attn)"/>
+        <text class="t-acc t-sm" x="213" y="214" text-anchor="middle">인코더 출력 (K, V)</text>
+        <text class="t-b" x="145" y="582" text-anchor="middle">인코더 · 입력 읽기</text>
+        <!-- decoder -->
+        <rect class="frame" x="300" y="156" width="230" height="314" rx="14"/>
+        <rect class="bx-acc" x="318" y="410" width="194" height="40" rx="8"/><text x="415" y="435" text-anchor="middle">마스크드 셀프 어텐션</text>
+        <rect class="bx-soft" x="318" y="370" width="194" height="22" rx="6"/><text class="t-xs t-muted" x="415" y="385" text-anchor="middle">Add &amp; Norm</text>
+        <rect class="bx-acc" x="318" y="312" width="194" height="40" rx="8"/><text x="415" y="337" text-anchor="middle">크로스 어텐션</text>
+        <rect class="bx-soft" x="318" y="272" width="194" height="22" rx="6"/><text class="t-xs t-muted" x="415" y="287" text-anchor="middle">Add &amp; Norm</text>
+        <rect class="bx" x="318" y="214" width="194" height="40" rx="8"/><text x="415" y="239" text-anchor="middle">피드포워드</text>
+        <rect class="bx-soft" x="318" y="174" width="194" height="22" rx="6"/><text class="t-xs t-muted" x="415" y="189" text-anchor="middle">Add &amp; Norm</text>
+        <text class="t-sm t-muted t-mono" x="310" y="465">× N</text>
+        <rect class="bx" x="318" y="96" width="194" height="34" rx="8"/><text x="415" y="118" text-anchor="middle">Linear + Softmax</text>
+        <text class="t-b t-acc" x="415" y="66" text-anchor="middle">다음 토큰 확률</text>
+        <rect class="bx" x="318" y="520" width="194" height="34" rx="8"/><text x="415" y="542" text-anchor="middle">출력 임베딩</text>
+        <circle class="op" cx="415" cy="494" r="11"/><text x="415" y="499" text-anchor="middle">+</text>
+        <path class="ln" d="M415,520 V506"/>
+        <path class="ln" d="M415,483 V453" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,410 V395" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,370 V355" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,312 V297" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,272 V257" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,214 V199" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,174 V133" marker-end="url(#ah-muted)"/>
+        <path class="ln" d="M415,96 V76" marker-end="url(#ah-muted)"/>
+        <text class="t-b" x="415" y="582" text-anchor="middle">디코더 · 출력 생성</text>
+      </svg>
+    </figure>
+    <div class="comp">
+      <div><b>멀티헤드 어텐션</b><span>어텐션을 여러 개(논문은 8개) 병렬로 돌려 문법, 지시 관계, 의미 같은 서로 다른 관계를 동시에 본다</span></div>
+      <div><b>위치 인코딩</b><span>어텐션은 순서를 모르므로 위치마다 다른 sin · cos 패턴을 임베딩에 더해 순서 정보를 넣는다</span></div>
+      <div><b>Add &amp; Norm</b><span>입력을 출력에 더하는 잔차 연결과 층 정규화. 층을 깊게 쌓아도 학습이 안정적이다</span></div>
+      <div><b>피드포워드</b><span>토큰마다 따로 적용하는 2층 신경망</span></div>
+      <div><b>마스크드 어텐션</b><span>디코더가 아직 생성하지 않은 미래 토큰을 보지 못하게 가린다</span></div>
+      <div><b>크로스 어텐션</b><span>디코더의 Q로 인코더 출력의 K, V를 조회한다. Bahdanau 어텐션을 이어받은 부분</span></div>
+    </div>
+  </div>
+  <p class="foot">논문의 base 모델 설정: d<sub>model</sub> = 512, 헤드 8개, 인코더 · 디코더 각 6층 (N = 6).</p>
+</section>
+
+<!-- ============ 18. 왜 이겼나 ============ -->
+<section class="slide" data-part="attn" data-chapter="03 어텐션 혁명" data-title="왜 Transformer인가">
+  <header class="sh">
+    <p class="eyebrow">03 어텐션 혁명 · 왜 Transformer인가</p>
+    <h2>순환을 버리고 얻은 세 가지</h2>
+  </header>
+  <div class="body" style="gap:20px">
+    <table class="tbl">
+      <thead><tr><th>층 종류</th><th>층당 연산량</th><th>순차 연산 수</th><th>최대 경로 길이</th></tr></thead>
+      <tbody>
+        <tr><td class="k acc">셀프 어텐션</td><td class="num">O(n² · d)</td><td class="num best">O(1)</td><td class="num best">O(1)</td></tr>
+        <tr><td class="k">순환 (RNN)</td><td class="num">O(n · d²)</td><td class="num">O(n)</td><td class="num">O(n)</td></tr>
+        <tr><td class="k">합성곱 (CNN)</td><td class="num">O(k · n · d²)</td><td class="num">O(1)</td><td class="num">O(log<sub>k</sub> n)</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:-10px">n = 시퀀스 길이, d = 표현 차원, k = 커널 크기. Vaswani 등(2017) 표 1</p>
+    <div class="three">
+      <div class="card"><h3>1 · 병렬화</h3><p class="small" style="color:var(--ink)">순차 연산이 O(1)이라 문장 전체를 GPU에서 한 번에 처리한다. 큰 모델도 P100 GPU 8장으로 3.5일 만에 학습했다.</p></div>
+      <div class="card"><h3>2 · 장거리 의존성</h3><p class="small" style="color:var(--ink)">어떤 두 단어도 한 단계로 연결되어 기울기가 오가는 경로가 짧다.</p></div>
+      <div class="card"><h3>3 · 확장성</h3><p class="small" style="color:var(--ink)">데이터와 파라미터를 늘릴수록 꾸준히 좋아진다. 04장의 LLM이 여기서 출발한다.</p></div>
+    </div>
+    <div class="cols" style="grid-template-columns:1fr 1fr;gap:18px">
+      <div class="callout" style="font-size:16.5px">WMT 2014 영어→독일어 번역에서 <b>BLEU 28.4</b>로 당시 최고 기록</div>
+      <div class="callout" style="font-size:16.5px;border-style:dashed;background:transparent">대가: 길이 n에 대해 <b>n² 비용</b>. 긴 문맥은 비싸며, 이후 FlashAttention 등으로 완화</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 19. 사전학습 세 갈래 ============ -->
+<section class="slide" data-part="llm" data-chapter="04 규모의 시대" data-title="사전학습 세 갈래">
+  <header class="sh">
+    <p class="eyebrow">04 규모의 시대 · 사전학습 (2018~)</p>
+    <h2>먼저 대량의 글로 배우고, 그다음 과제에 맞춘다</h2>
+    <p class="lede">라벨 없는 텍스트로 언어 자체를 학습(사전학습)한 뒤 적은 데이터로 미세조정합니다. 2018년 ELMo(LSTM 기반)를 지나 Transformer 기반 모델이 세 갈래로 나뉘었습니다.</p>
+  </header>
+  <div class="body">
+    <div class="three">
+      <div class="card branch">
+        <span class="tag">인코더 전용</span>
+        <h3>BERT <span class="note">2018 · Google</span></h3>
+        <div class="mask"><svg class="dg" viewBox="0 0 140 140" role="img" aria-label="모든 칸이 칠해진 행렬: 모든 토큰이 앞뒤 모두를 참조"><rect class="hc" x="2.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="25.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="2.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="48.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="2.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="71.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="2.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="94.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="2.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="117.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="2.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.95"/></svg><p>앞뒤 모든 토큰을 참조 (양방향)</p></div>
+        <dl>
+          <dt>학습 목표</dt><dd>가려진 단어 맞히기: <span class="mono">나는 [MASK]에 간다 → 학교</span></dd>
+          <dt>잘하는 일</dt><dd>이해: 분류, 개체명 인식, 검색용 임베딩</dd>
+        </dl>
+      </div>
+      <div class="card branch hi">
+        <span class="tag">디코더 전용</span>
+        <h3>GPT <span class="note">2018 · OpenAI</span></h3>
+        <div class="mask"><svg class="dg" viewBox="0 0 140 140" role="img" aria-label="아래 삼각형만 칠해진 행렬: 각 토큰은 자신과 앞쪽 토큰만 참조"><rect class="hc" x="2.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="25.5" y="2.5" width="20" height="20" rx="3"/><rect class="hm" x="48.5" y="2.5" width="20" height="20" rx="3"/><rect class="hm" x="71.5" y="2.5" width="20" height="20" rx="3"/><rect class="hm" x="94.5" y="2.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="2.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="48.5" y="25.5" width="20" height="20" rx="3"/><rect class="hm" x="71.5" y="25.5" width="20" height="20" rx="3"/><rect class="hm" x="94.5" y="25.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="25.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="71.5" y="48.5" width="20" height="20" rx="3"/><rect class="hm" x="94.5" y="48.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="48.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="94.5" y="71.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="71.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="117.5" y="94.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.95"/></svg><p>자신과 앞쪽 토큰만 참조 (인과적)</p></div>
+        <dl>
+          <dt>학습 목표</dt><dd>다음 토큰 예측: <span class="mono">나는 학교에 → 간다</span></dd>
+          <dt>잘하는 일</dt><dd>생성. 오늘날 대부분 LLM의 구조</dd>
+        </dl>
+      </div>
+      <div class="card branch">
+        <span class="tag">인코더-디코더</span>
+        <h3>T5 · BART <span class="note">2019</span></h3>
+        <div class="mask"><svg class="dg" viewBox="0 0 140 140" role="img" aria-label="앞 세 토큰은 서로 모두 참조하고 뒤 세 토큰은 입력 전체와 앞쪽 출력만 참조"><rect class="hc" x="2.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="25.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="2.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hm" x="71.5" y="2.5" width="20" height="20" rx="3"/><rect class="hm" x="94.5" y="2.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="2.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hc" x="48.5" y="25.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hm" x="71.5" y="25.5" width="20" height="20" rx="3"/><rect class="hm" x="94.5" y="25.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="25.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="48.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="71.5" y="48.5" width="20" height="20" rx="3"/><rect class="hm" x="94.5" y="48.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="48.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="71.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="94.5" y="71.5" width="20" height="20" rx="3"/><rect class="hm" x="117.5" y="71.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="94.5" width="20" height="20" rx="3" fill-opacity="0.95"/><rect class="hm" x="117.5" y="94.5" width="20" height="20" rx="3"/><rect class="hc" x="2.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="25.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="48.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="71.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="94.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.7"/><rect class="hc" x="117.5" y="117.5" width="20" height="20" rx="3" fill-opacity="0.95"/><line x1="70" y1="0" x2="70" y2="140" style="stroke:var(--ink);stroke-width:1.2;stroke-dasharray:3 3"/><line x1="0" y1="70" x2="140" y2="70" style="stroke:var(--ink);stroke-width:1.2;stroke-dasharray:3 3"/></svg><p>입력은 양방향, 출력은 앞쪽만 (단순화)</p></div>
+        <dl>
+          <dt>학습 목표</dt><dd>텍스트 → 텍스트: 지워진 구간 복원</dd>
+          <dt>잘하는 일</dt><dd>번역, 요약처럼 입력을 다른 글로 바꾸는 일</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <p class="foot">행렬의 행 = 지금 처리하는 토큰, 열 = 참조할 수 있는 토큰. 칠해진 칸만 볼 수 있습니다.</p>
+</section>
+
+<!-- ============ 20. 스케일링 ============ -->
+<section class="slide" data-part="llm" data-chapter="04 규모의 시대" data-title="스케일링">
+  <header class="sh">
+    <p class="eyebrow">04 규모의 시대 · 스케일링</p>
+    <h2>키울수록 예측 가능하게 좋아진다</h2>
+  </header>
+  <div class="body" style="grid-template-columns:1.1fr 1fr;gap:34px">
+    <figure>
+      <h3 style="font-size:16px;margin-bottom:6px">모델 크기 (파라미터 수, 로그 눈금)</h3>
+      <svg class="dg" viewBox="0 0 620 360" role="img" aria-label="파라미터 수: GPT-1 1.17억, BERT-Large 3.4억, GPT-2 15억, T5 110억, GPT-3 1750억, Chinchilla 700억">
+<line class="grid" x1="172" y1="14" x2="172" y2="300"/>
+<text class="t-mono t-sm t-muted" x="172" y="320" text-anchor="middle">1억</text>
+<line class="grid" x1="276" y1="14" x2="276" y2="300"/>
+<text class="t-mono t-sm t-muted" x="276" y="320" text-anchor="middle">10억</text>
+<line class="grid" x1="380" y1="14" x2="380" y2="300"/>
+<text class="t-mono t-sm t-muted" x="380" y="320" text-anchor="middle">100억</text>
+<line class="grid" x1="484" y1="14" x2="484" y2="300"/>
+<text class="t-mono t-sm t-muted" x="484" y="320" text-anchor="middle">1000억</text>
+<line class="grid" x1="588" y1="14" x2="588" y2="300"/>
+<text class="t-mono t-sm t-muted" x="588" y="320" text-anchor="middle">1조</text>
+<text class="t-b" x="156" y="37" text-anchor="end">GPT-1</text>
+<text class="t-mono t-xs t-muted" x="156" y="53" text-anchor="end">2018</text>
+<g><title>GPT-1 (2018): 1.17억 파라미터</title><circle cx="179.1" cy="41" r="14" style="fill:transparent"/><circle class="f-llm ring" cx="179.1" cy="41" r="7"/></g>
+<text class="t-mono t-sm" x="193.1" y="46">1.17억</text>
+<text class="t-b" x="156" y="85" text-anchor="end">BERT-Large</text>
+<text class="t-mono t-xs t-muted" x="156" y="101" text-anchor="end">2018</text>
+<g><title>BERT-Large (2018): 3.4억 파라미터</title><circle cx="227.3" cy="89" r="14" style="fill:transparent"/><circle class="f-llm ring" cx="227.3" cy="89" r="7"/></g>
+<text class="t-mono t-sm" x="241.3" y="94">3.4억</text>
+<text class="t-b" x="156" y="133" text-anchor="end">GPT-2</text>
+<text class="t-mono t-xs t-muted" x="156" y="149" text-anchor="end">2019</text>
+<g><title>GPT-2 (2019): 15억 파라미터</title><circle cx="294.3" cy="137" r="14" style="fill:transparent"/><circle class="f-llm ring" cx="294.3" cy="137" r="7"/></g>
+<text class="t-mono t-sm" x="308.3" y="142">15억</text>
+<text class="t-b" x="156" y="181" text-anchor="end">T5</text>
+<text class="t-mono t-xs t-muted" x="156" y="197" text-anchor="end">2019</text>
+<g><title>T5 (2019): 110억 파라미터</title><circle cx="384.3" cy="185" r="14" style="fill:transparent"/><circle class="f-llm ring" cx="384.3" cy="185" r="7"/></g>
+<text class="t-mono t-sm" x="398.3" y="190">110억</text>
+<text class="t-b" x="156" y="229" text-anchor="end">GPT-3</text>
+<text class="t-mono t-xs t-muted" x="156" y="245" text-anchor="end">2020</text>
+<g><title>GPT-3 (2020): 1750억 파라미터</title><circle cx="509.3" cy="233" r="14" style="fill:transparent"/><circle class="f-llm ring" cx="509.3" cy="233" r="7"/></g>
+<text class="t-mono t-sm" x="523.3" y="238">1750억</text>
+<text class="t-b" x="156" y="277" text-anchor="end">Chinchilla</text>
+<text class="t-mono t-xs t-muted" x="156" y="293" text-anchor="end">2022</text>
+<g><title>Chinchilla (2022): 700억 파라미터</title><circle cx="467.9" cy="281" r="14" style="fill:transparent"/><circle class="f-llm ring" cx="467.9" cy="281" r="7"/></g>
+<text class="t-mono t-sm" x="481.9" y="286">700억</text>
+<text class="t-xs t-muted" x="481.9" y="302">1.4조 토큰으로 학습</text>
+<text class="t-muted t-sm" x="381" y="350" text-anchor="middle">파라미터 수</text>
+      </svg>
+      <figcaption>2년 사이 1,000배 이상 커졌습니다. 2022년 Chinchilla는 GPT-3보다 작지만 더 많은 데이터로 학습해 더 좋은 성능을 냈습니다.</figcaption>
+    </figure>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="gap:6px"><h3>스케일링 법칙 <span class="note">Kaplan 등, 2020</span></h3><p class="small" style="color:var(--ink)">손실은 파라미터 수, 데이터 양, 연산량에 대해 거듭제곱 법칙을 따라 꾸준히 줄어든다. 작은 실험으로 큰 모델의 성능을 미리 가늠할 수 있다.</p></div>
+      <div class="card" style="gap:6px"><h3>연산 최적 비율 <span class="note">Hoffmann 등, 2022</span></h3><p class="small" style="color:var(--ink)">같은 연산 예산이면 파라미터 하나당 약 20토큰을 학습하는 게 좋다. 700억 Chinchilla가 2800억 Gopher를 앞섰다.</p></div>
+      <div class="card hi" style="gap:6px"><h3>인컨텍스트 학습 <span class="note">GPT-3, 2020</span></h3><p class="small" style="color:var(--ink)">가중치를 바꾸지 않고 프롬프트 속 예시만 보고 새 과제를 해낸다.</p>
+        <p class="mono" style="font-size:15px">바다 → sea · 하늘 → sky · 나무 → <b class="acc">tree</b></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 21. 어시스턴트까지 ============ -->
+<section class="slide" data-part="llm" data-chapter="04 규모의 시대" data-title="어시스턴트가 되기까지">
+  <header class="sh">
+    <p class="eyebrow">04 규모의 시대 · 정렬</p>
+    <h2>다음 토큰 예측기가 대화형 어시스턴트가 되기까지</h2>
+  </header>
+  <div class="body" style="gap:20px">
+    <div class="pipe">
+      <div class="card"><span class="num">단계 1</span><h3>사전학습</h3>
+        <dl><dt>데이터</dt><dd>웹 · 책 · 코드 수조 토큰</dd><dt>방법</dt><dd>다음 토큰 예측</dd><dt>결과</dt><dd>글을 이어 쓰는 베이스 모델</dd></dl></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="card"><span class="num">단계 2</span><h3>지시 튜닝 (SFT)</h3>
+        <dl><dt>데이터</dt><dd>사람이 쓴 질문과 모범 답안</dd><dt>방법</dt><dd>모범 답안을 따라 하도록 지도학습</dd><dt>결과</dt><dd>지시를 따르는 모델</dd></dl></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="card"><span class="num">단계 3</span><h3>선호 학습 (RLHF)</h3>
+        <dl><dt>데이터</dt><dd>여러 답변에 대한 사람의 선호 순위</dd><dt>방법</dt><dd>보상 모델 + 강화학습(PPO). DPO(2023)는 보상 모델 없이 직접 최적화</dd><dt>결과</dt><dd>더 유용하고 안전한 답변</dd></dl></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="card out"><h3>어시스턴트</h3><p>ChatGPT<br>2022년 11월 공개</p></div>
+    </div>
+    <div class="bubbles">
+      <div class="bub user"><span class="who">프롬프트</span>프랑스의 수도는?</div>
+      <div class="bub"><span class="who">베이스 모델 (예시)</span>독일의 수도는? 이탈리아의 수도는? … <span class="note">퀴즈 목록처럼 이어 쓴다</span></div>
+      <div class="bub good"><span class="who">어시스턴트 (예시)</span>프랑스의 수도는 파리입니다.</div>
+    </div>
+    <div class="callout" style="font-size:16.5px">InstructGPT(Ouyang 등, 2022): 평가자들은 <b>13억 파라미터</b> InstructGPT의 답을 <b>1750억</b> GPT-3보다 더 선호했습니다. 크기만큼 정렬도 중요하다는 근거입니다.</div>
+  </div>
+</section>
+
+<!-- ============ 22. 2023 이후 ============ -->
+<section class="slide" data-part="llm" data-chapter="04 규모의 시대" data-title="2023년 이후 흐름">
+  <header class="sh">
+    <p class="eyebrow">04 규모의 시대 · 최근 흐름</p>
+    <h2>2023년 이후: 더 넓게 보고, 더 길게 읽고, 더 깊게 생각한다</h2>
+  </header>
+  <div class="body" style="gap:18px">
+    <div class="six">
+      <div class="card"><span class="yr">2023~</span><h3>멀티모달</h3><p>이미지 · 음성 · 영상도 토큰으로 바꿔 하나의 모델에서 처리한다</p></div>
+      <div class="card"><span class="yr">2023~</span><h3>긴 컨텍스트</h3><p>수천 토큰에서 수십만~100만 토큰으로. FlashAttention, RoPE 같은 기법이 뒷받침한다</p></div>
+      <div class="card"><span class="yr">2023~</span><h3>효율화</h3><p>전문가 혼합(MoE)은 토큰마다 일부 전문가만 계산한다. 양자화와 증류로 작고 빠르게 만든다</p></div>
+      <div class="card"><span class="yr">2020~</span><h3>검색 증강 생성 (RAG)</h3><p>외부 문서를 검색해 답의 근거로 삼아 최신성과 정확도를 보완한다</p></div>
+      <div class="card hi"><span class="yr">2024~</span><h3>추론 모델</h3><p>답하기 전에 긴 사고 과정을 생성한다. o1(2024), DeepSeek-R1(2025)은 강화학습으로 추론 능력을 키웠다</p></div>
+      <div class="card"><span class="yr">2024~</span><h3>에이전트</h3><p>도구 호출, 코드 실행, 웹 탐색을 이어 붙여 여러 단계의 작업을 스스로 수행한다</p></div>
+    </div>
+    <div class="callout" style="font-size:16.5px">뼈대는 여전히 <b>디코더 전용 Transformer</b>입니다. 한편 Mamba(2023) 같은 상태공간 모델은 RNN처럼 상태를 순차 갱신하면서도 병렬 학습이 가능해, <b>순환의 아이디어</b>가 Transformer와 섞인 하이브리드 형태로 다시 쓰이고 있습니다.</div>
+  </div>
+</section>
+
+<!-- ============ 23. 한 장 요약 ============ -->
+<section class="slide" data-part="base" data-chapter="정리" data-title="한 장 요약">
+  <header class="sh">
+    <p class="eyebrow">정리 · 전체 흐름</p>
+    <h2>앞 모델의 한계가 다음 모델을 만들었다</h2>
+  </header>
+  <div class="body">
+    <div class="flow">
+      <div class="hd">모델</div><div class="hd">문맥을 다루는 방식</div><div class="hd">해결한 문제</div><div class="hd">남은 한계 (다음 단계의 동기)</div>
+      <div class="m" style="--pc:var(--c-rnn)">RNN<small>1986~</small></div><div>은닉 상태 하나를 매 단계 덮어쓰며 요약</div><div>길이가 제각각인 시퀀스 처리</div><div class="lim" style="--pc:var(--c-rnn)">기울기 소실, 순차 계산</div>
+      <div class="m" style="--pc:var(--c-rnn)">LSTM · GRU<small>1997 · 2014</small></div><div>게이트로 무엇을 기억하고 잊을지 선택</div><div>장기 의존성</div><div class="lim" style="--pc:var(--c-rnn)">순차 계산, 고정 크기 요약</div>
+      <div class="m" style="--pc:var(--c-attn)">Seq2Seq + Attention<small>2014 · 2015</small></div><div>단어를 출력할 때마다 입력 전체를 다시 조회</div><div>고정 벡터 병목</div><div class="lim" style="--pc:var(--c-attn)">여전히 RNN 기반이라 느림</div>
+      <div class="m" style="--pc:var(--c-attn)">Transformer<small>2017</small></div><div>모든 토큰이 서로를 동시에 직접 참조</div><div>병렬화, 장거리 의존성</div><div class="lim" style="--pc:var(--c-attn)">길이² 비용, 과제마다 라벨 데이터 필요</div>
+      <div class="m" style="--pc:var(--c-llm)">사전학습 BERT · GPT<small>2018~</small></div><div>라벨 없는 대량 텍스트로 먼저 학습</div><div>과제별 데이터 부족</div><div class="lim" style="--pc:var(--c-llm)">과제마다 미세조정 필요</div>
+      <div class="m" style="--pc:var(--c-llm)">LLM<small>2020~</small></div><div>규모 확장 + 지시 튜닝 + 선호 학습</div><div>프롬프트만으로 범용 과제 수행</div><div class="lim" style="--pc:var(--c-llm)">환각, 비용, 긴 추론과 검증</div>
+    </div>
+  </div>
+  <p class="foot">한 줄 요약: 덮어쓰기(RNN) → 골라서 기억하기(LSTM · GRU) → 필요할 때 다시 보기(Attention) → 모두가 서로 보기(Transformer) → 크게 키우고 사람에 맞추기(LLM)</p>
+</section>
+
+<!-- ============ 24. 용어 ============ -->
+<section class="slide" data-part="base" data-chapter="정리" data-title="핵심 용어">
+  <header class="sh">
+    <p class="eyebrow">정리 · 용어</p>
+    <h2>핵심 용어</h2>
+  </header>
+  <div class="body">
+    <div class="gloss">
+      <section style="--pc:var(--c-base)">
+        <h3>01 출발점</h3>
+        <dl>
+          <div><dt>토큰</dt><dd>모델이 처리하는 텍스트 단위. 단어나 단어 조각</dd></div>
+          <div><dt>서브워드</dt><dd>자주 나오는 글자 조각 단위로 자르는 토큰화 (BPE 등)</dd></div>
+          <div><dt>임베딩</dt><dd>토큰을 의미가 담긴 밀집 벡터로 바꾼 것</dd></div>
+          <div><dt>언어 모델</dt><dd>앞 문맥이 주어질 때 다음 토큰의 확률을 계산하는 모델</dd></div>
+        </dl>
+      </section>
+      <section style="--pc:var(--c-rnn)">
+        <h3>02 순환</h3>
+        <dl>
+          <div><dt>은닉 상태</dt><dd>RNN이 지금까지 읽은 내용을 요약해 들고 다니는 벡터</dd></div>
+          <div><dt>BPTT</dt><dd>시간 축으로 펼친 RNN에 적용하는 역전파</dd></div>
+          <div><dt>기울기 소실</dt><dd>역전파 중 반복 곱셈으로 기울기가 0에 가까워지는 현상</dd></div>
+          <div><dt>게이트 · 셀 상태</dt><dd>0~1 값으로 정보 흐름을 조절하는 밸브와, 덧셈으로 갱신되는 기억 통로</dd></div>
+        </dl>
+      </section>
+      <section style="--pc:var(--c-attn)">
+        <h3>03 어텐션</h3>
+        <dl>
+          <div><dt>인코더-디코더</dt><dd>입력을 읽는 부분과 출력을 만드는 부분으로 나눈 구조</dd></div>
+          <div><dt>어텐션 가중치</dt><dd>각 위치를 얼마나 참고할지 나타내는, 합이 1인 값</dd></div>
+          <div><dt>Q · K · V</dt><dd>질문, 색인, 내용 역할의 세 벡터로 어텐션을 계산</dd></div>
+          <div><dt>멀티헤드</dt><dd>여러 어텐션을 병렬로 돌려 서로 다른 관계를 포착</dd></div>
+          <div><dt>위치 인코딩</dt><dd>순서를 모르는 어텐션에 위치 정보를 더해 주는 신호</dd></div>
+        </dl>
+      </section>
+      <section style="--pc:var(--c-llm)">
+        <h3>04 규모</h3>
+        <dl>
+          <div><dt>사전학습 · 미세조정</dt><dd>대량의 일반 텍스트로 먼저 학습하고 과제에 맞게 조정</dd></div>
+          <div><dt>스케일링 법칙</dt><dd>크기 · 데이터 · 연산이 늘면 손실이 거듭제곱 법칙으로 감소</dd></div>
+          <div><dt>인컨텍스트 학습</dt><dd>프롬프트 속 예시만 보고 새 과제를 수행하는 능력</dd></div>
+          <div><dt>RLHF</dt><dd>사람의 선호 비교로 보상 모델을 만들고 강화학습으로 조정</dd></div>
+          <div><dt>환각</dt><dd>그럴듯하지만 사실이 아닌 내용을 생성하는 현상</dd></div>
+        </dl>
+      </section>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 25. 논문 ============ -->
+<section class="slide" data-part="base" data-chapter="정리" data-title="주요 논문">
+  <header class="sh">
+    <p class="eyebrow">정리 · 더 읽기</p>
+    <h2>흐름을 만든 주요 논문</h2>
+  </header>
+  <div class="body">
+    <div class="refs">
+      <div class="grp">
+        <h3 style="--pc:var(--c-base)">01 출발점</h3>
+        <div class="r"><span class="y">2003</span><span><span class="au">Bengio 등</span> · A Neural Probabilistic Language Model (JMLR)</span></div>
+        <div class="r"><span class="y">2013</span><span><span class="au">Mikolov 등</span> · <a href="https://arxiv.org/abs/1301.3781">Efficient Estimation of Word Representations in Vector Space</a></span></div>
+        <h3 style="--pc:var(--c-rnn)">02 순환의 시대</h3>
+        <div class="r"><span class="y">1997</span><span><span class="au">Hochreiter &amp; Schmidhuber</span> · <a href="https://doi.org/10.1162/neco.1997.9.8.1735">Long Short-Term Memory</a></span></div>
+        <div class="r"><span class="y">2014</span><span><span class="au">Cho 등</span> · <a href="https://arxiv.org/abs/1406.1078">Learning Phrase Representations using RNN Encoder–Decoder</a></span></div>
+        <div class="r"><span class="y">2014</span><span><span class="au">Chung 등</span> · <a href="https://arxiv.org/abs/1412.3555">Empirical Evaluation of Gated Recurrent Neural Networks</a></span></div>
+        <h3 style="--pc:var(--c-attn)">03 어텐션 혁명</h3>
+        <div class="r"><span class="y">2014</span><span><span class="au">Sutskever 등</span> · <a href="https://arxiv.org/abs/1409.3215">Sequence to Sequence Learning with Neural Networks</a></span></div>
+        <div class="r"><span class="y">2014</span><span><span class="au">Bahdanau 등</span> · <a href="https://arxiv.org/abs/1409.0473">Neural Machine Translation by Jointly Learning to Align and Translate</a></span></div>
+        <div class="r"><span class="y">2017</span><span><span class="au">Vaswani 등</span> · <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a></span></div>
+      </div>
+      <div class="grp">
+        <h3 style="--pc:var(--c-llm)">04 규모의 시대</h3>
+        <div class="r"><span class="y">2018</span><span><span class="au">Devlin 등</span> · <a href="https://arxiv.org/abs/1810.04805">BERT: Pre-training of Deep Bidirectional Transformers</a></span></div>
+        <div class="r"><span class="y">2018</span><span><span class="au">Radford 등</span> · Improving Language Understanding by Generative Pre-Training (GPT-1)</span></div>
+        <div class="r"><span class="y">2019</span><span><span class="au">Raffel 등</span> · <a href="https://arxiv.org/abs/1910.10683">Exploring the Limits of Transfer Learning (T5)</a></span></div>
+        <div class="r"><span class="y">2020</span><span><span class="au">Kaplan 등</span> · <a href="https://arxiv.org/abs/2001.08361">Scaling Laws for Neural Language Models</a></span></div>
+        <div class="r"><span class="y">2020</span><span><span class="au">Brown 등</span> · <a href="https://arxiv.org/abs/2005.14165">Language Models are Few-Shot Learners (GPT-3)</a></span></div>
+        <div class="r"><span class="y">2022</span><span><span class="au">Hoffmann 등</span> · <a href="https://arxiv.org/abs/2203.15556">Training Compute-Optimal Large Language Models</a></span></div>
+        <div class="r"><span class="y">2022</span><span><span class="au">Ouyang 등</span> · <a href="https://arxiv.org/abs/2203.02155">Training language models to follow instructions with human feedback</a></span></div>
+        <div class="r"><span class="y">2023</span><span><span class="au">Gu &amp; Dao</span> · <a href="https://arxiv.org/abs/2312.00752">Mamba: Linear-Time Sequence Modeling with Selective State Spaces</a></span></div>
+        <div class="r"><span class="y">2025</span><span><span class="au">DeepSeek-AI</span> · <a href="https://arxiv.org/abs/2501.12948">DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via RL</a></span></div>
+      </div>
+    </div>
+  </div>
+  <p class="foot">링크는 arXiv 초록 페이지 또는 DOI로 연결됩니다.</p>
+</section>
+
+</main>
+</div>
+
+<nav class="bar" aria-label="슬라이드 이동">
+  <button class="btn icon" id="prev" aria-label="이전 슬라이드">◀</button>
+  <span class="count" aria-live="polite"><span id="cur">1</span> / <span id="tot">25</span></span>
+  <button class="btn icon" id="next" aria-label="다음 슬라이드">▶</button>
+  <span class="chap" id="chap">시작</span>
+  <div class="segs" id="segs"></div>
+  <span class="hint">← → 키로 이동</span>
+  <button class="btn" id="tocBtn" aria-expanded="false" aria-controls="toc">목차</button>
+  <button class="btn" id="fsBtn">전체 화면</button>
+</nav>
+<div class="toc" id="toc" hidden role="dialog" aria-label="슬라이드 목차"></div>
+
+<script>
+(function(){
+  var W = 1280, H = 720;
+  var stage = document.getElementById('stage');
+  var vp = document.querySelector('.viewport');
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var N = slides.length;
+  var cur = 0;
+  var curEl = document.getElementById('cur'), chapEl = document.getElementById('chap');
+  var segs = document.getElementById('segs'), toc = document.getElementById('toc');
+  var tocBtn = document.getElementById('tocBtn'), fsBtn = document.getElementById('fsBtn');
+  var prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next');
+  document.getElementById('tot').textContent = N;
+  var PC = {base:'var(--c-base)', rnn:'var(--c-rnn)', attn:'var(--c-attn)', llm:'var(--c-llm)'};
+
+  function fit(){
+    var s = Math.min((vp.clientWidth - 24) / W, (vp.clientHeight - 20) / H);
+    if (!(s > 0)) s = 0.5;
+    stage.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
+  }
+
+  slides.forEach(function(s, i){
+    s.setAttribute('role', 'group');
+    s.setAttribute('aria-roledescription', 'slide');
+    s.setAttribute('aria-label', (i+1) + ' / ' + N + ': ' + s.dataset.title);
+    if (i > 0) { var pg = document.createElement('span'); pg.className = 'pg'; pg.textContent = String(i+1).padStart(2,'0'); s.appendChild(pg); }
+    var b = document.createElement('button');
+    b.className = 'seg'; b.dataset.part = s.dataset.part;
+    b.title = (i+1) + '. ' + s.dataset.title;
+    b.setAttribute('aria-label', (i+1) + '번 슬라이드: ' + s.dataset.title);
+    b.addEventListener('click', function(){ go(i); });
+    segs.appendChild(b);
+  });
+
+  // table of contents panel
+  var lastChap = null;
+  slides.forEach(function(s, i){
+    if (s.dataset.chapter !== lastChap){
+      lastChap = s.dataset.chapter;
+      var h = document.createElement('h4'); h.textContent = lastChap; h.style.setProperty('--pc', PC[s.dataset.part]); toc.appendChild(h);
+    }
+    var b = document.createElement('button');
+    b.innerHTML = '<span>' + (i+1) + '</span>';
+    b.appendChild(document.createTextNode(s.dataset.title));
+    b.addEventListener('click', function(){ go(i); closeToc(); });
+    toc.appendChild(b);
+  });
+  var tocItems = toc.querySelectorAll('button');
+  function openToc(){ toc.hidden = false; tocBtn.setAttribute('aria-expanded','true'); var on = toc.querySelector('button.on'); if (on) on.focus(); }
+  function closeToc(){ toc.hidden = true; tocBtn.setAttribute('aria-expanded','false'); }
+  tocBtn.addEventListener('click', function(){ toc.hidden ? openToc() : closeToc(); });
+
+  function go(i, fromHash){
+    i = Math.max(0, Math.min(N-1, i));
+    slides[cur].classList.remove('active'); slides[cur].setAttribute('aria-hidden','true');
+    cur = i;
+    slides[cur].classList.add('active'); slides[cur].removeAttribute('aria-hidden');
+    curEl.textContent = i + 1;
+    chapEl.textContent = slides[i].dataset.chapter;
+    Array.prototype.forEach.call(segs.children, function(b, j){ b.classList.toggle('on', j === i); b.classList.toggle('done', j < i); });
+    Array.prototype.forEach.call(tocItems, function(b, j){ b.classList.toggle('on', j === i); });
+    prevBtn.disabled = i === 0; nextBtn.disabled = i === N - 1;
+    if (!fromHash) { try { history.replaceState(null, '', '#slide-' + (i+1)); } catch(e) {} }
+  }
+  function fromHash(){
+    var m = /^#slide-(\d+)$/.exec(location.hash || '');
+    return m ? parseInt(m[1], 10) - 1 : null;
+  }
+
+  slides.forEach(function(s, i){ if (i !== 0) s.setAttribute('aria-hidden','true'); });
+  prevBtn.addEventListener('click', function(){ go(cur - 1); });
+  nextBtn.addEventListener('click', function(){ go(cur + 1); });
+  document.querySelectorAll('[data-goto]').forEach(function(b){
+    b.addEventListener('click', function(){ go(parseInt(b.dataset.goto, 10) - 1); });
+  });
+
+  document.addEventListener('keydown', function(e){
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var k = e.key;
+    if (!toc.hidden && k === 'Escape'){ closeToc(); tocBtn.focus(); return; }
+    var tag = (e.target && e.target.tagName) || '';
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && tag !== 'BUTTON')) { e.preventDefault(); go(cur + 1); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); go(cur - 1); }
+    else if (k === 'Home') { e.preventDefault(); go(0); }
+    else if (k === 'End') { e.preventDefault(); go(N - 1); }
+    else if (k === 't' || k === 'T') { toc.hidden ? openToc() : closeToc(); }
+  });
+
+  var tx = null, ty = null;
+  stage.addEventListener('touchstart', function(e){ tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+  stage.addEventListener('touchend', function(e){
+    if (tx === null) return;
+    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(cur + (dx < 0 ? 1 : -1));
+    tx = ty = null;
+  }, {passive:true});
+
+  var root = document.documentElement;
+  var reqFs = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!reqFs) { fsBtn.hidden = true; }
+  fsBtn.addEventListener('click', function(){
+    var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    try {
+      if (fsEl) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+      else {
+        var p = reqFs.call(root);
+        if (p && p.catch) p.catch(function(){ fsBtn.disabled = true; fsBtn.title = '이 화면에서는 전체 화면을 쓸 수 없습니다'; });
+      }
+    } catch(err) { fsBtn.disabled = true; }
+  });
+  document.addEventListener('fullscreenchange', function(){ fsBtn.textContent = document.fullscreenElement ? '전체 화면 끄기' : '전체 화면'; setTimeout(fit, 50); });
+
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', function(){ var h = fromHash(); if (h !== null && h !== cur) go(h, true); });
+  fit();
+  var h0 = fromHash();
+  go(h0 !== null ? h0 : 0, true);
+})();
+</script>
+</body>
+</html>
